@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { FiSearch, FiLoader, FiGithub, FiFolder, FiCheckCircle } from 'react-icons/fi';
 
 export default function ControlPanel({ onAnalyze, loading, analysisData }) {
@@ -12,43 +12,32 @@ export default function ControlPanel({ onAnalyze, loading, analysisData }) {
   };
 
   return (
-    <div className="glass-panel" style={{
-      position: 'absolute',
-      top: '24px',
-      left: '24px',
-      width: '380px',
-      padding: '24px',
-      zIndex: 10,
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '20px'
-    }}>
+    <div className="absolute left-6 top-6 z-10 flex w-[min(380px,calc(100%-3rem))] flex-col gap-5 rounded-2xl border border-slate-700 bg-slate-900/90 p-6 shadow-2xl shadow-slate-950/50 backdrop-blur-xl">
       <div>
-        <h1 style={{ fontSize: '24px', fontWeight: '700', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <FiSearch color="var(--accent-color)" /> RepoXRay
+        <h1 className="mb-2 flex items-center gap-2 text-2xl font-bold text-white">
+          <FiSearch className="text-cyan-400" /> RepoXRay
         </h1>
-        <p style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
+        <p className="text-sm text-slate-400">
           Visualize code dependencies using AST parsing.
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <div style={{ position: 'relative' }}>
-          <FiGithub style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+        <div className="relative">
+          <FiGithub className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
-            className="input-field"
-            style={{ paddingLeft: '36px' }}
+            className="w-full rounded-lg border border-slate-700 bg-slate-950/70 py-3 pl-9 pr-4 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 disabled:opacity-50"
             placeholder="https://github.com/user/repo"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             disabled={loading}
           />
         </div>
-        <button type="submit" className="btn" disabled={loading || !url}>
+        <button type="submit" className="flex items-center justify-center gap-2 rounded-lg bg-cyan-400 px-4 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400" disabled={loading || !url}>
           {loading ? (
             <>
-              <FiLoader className="animate-pulse" style={{ animation: 'spin 1s linear infinite' }} /> 
+              <FiLoader className="animate-spin" />
               Scanning Repository...
             </>
           ) : (
@@ -58,38 +47,25 @@ export default function ControlPanel({ onAnalyze, loading, analysisData }) {
       </form>
 
       {analysisData && !loading && (
-        <div style={{ 
-          marginTop: '8px', 
-          padding: '16px', 
-          background: 'rgba(0,0,0,0.2)', 
-          borderRadius: '12px',
-          border: '1px solid var(--panel-border)'
-        }}>
-          <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--success-color)' }}>
+        <div className="mt-2 rounded-xl border border-slate-700 bg-slate-950/50 p-4">
+          <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-emerald-400">
             <FiCheckCircle /> Analysis Complete
           </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '4px' }}>Repository</p>
-              <p style={{ fontSize: '14px', fontWeight: '500' }}>{analysisData.repoName}</p>
+              <p className="mb-1 text-xs text-slate-500">Repository</p>
+              <p className="text-sm font-medium text-white">{analysisData.repoName}</p>
             </div>
             <div>
-              <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '4px' }}>Files Scanned</p>
-              <p style={{ fontSize: '14px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <FiFolder color="var(--accent-color)" /> {analysisData.totalFiles}
+              <p className="mb-1 text-xs text-slate-500">Files Scanned</p>
+              <p className="flex items-center gap-1 text-sm font-medium text-white">
+                <FiFolder className="text-cyan-400" /> {analysisData.totalFiles}
               </p>
             </div>
           </div>
         </div>
       )}
 
-      {/* Adding a spin keyframe just for the loader if it wasn't added in global CSS */}
-      <style>{`
-        @keyframes spin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
     </div>
   );
 }

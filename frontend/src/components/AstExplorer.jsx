@@ -1,0 +1,46 @@
+import ControlPanel from './ControlPanel';
+import GraphView from './GraphView';
+import CodeViewer from './CodeViewer';
+import { useRepositoryAnalysis } from '../hooks/useRepositoryAnalysis';
+
+function AstExplorer() {
+    const {
+        loading,
+        analysisData,
+        rawNodes,
+        rawEdges,
+        selectedFile,
+        fileContent,
+        analyzeRepository,
+        openFile,
+        closeFile
+    } = useRepositoryAnalysis();
+
+    const handleAnalyze = async (repoUrl) => {
+        try {
+            await analyzeRepository(repoUrl);
+        } catch (error) {
+            alert(error.message || 'Network error connecting to backend.');
+        }
+    };
+
+    return (
+        <div className="relative min-h-[600px] h-[calc(100vh-5rem)] w-full overflow-hidden rounded-2xl border border-slate-800 bg-slate-950">
+            <ControlPanel onAnalyze={handleAnalyze} loading={loading} analysisData={analysisData} />
+            {selectedFile && <CodeViewer filePath={selectedFile} content={fileContent} onClose={closeFile} />}
+            <div className="absolute inset-0 z-[1] h-full w-full">
+                <GraphView rawNodes={rawNodes} rawEdges={rawEdges} onNodeClick={openFile} />
+            </div>
+            {analysisData && rawNodes.length === 0 && (
+                <div className="absolute inset-0 z-[2] flex items-center justify-center p-6 text-center pointer-events-none">
+                    <div className="rounded-xl border border-slate-700 bg-slate-900/90 px-6 py-5 shadow-xl backdrop-blur">
+                        <p className="font-semibold text-white">No AST nodes were found</p>
+                        <p className="mt-2 max-w-sm text-sm text-slate-400">This repository does not contain supported JavaScript or TypeScript files to display.</p>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+export default AstExplorer;

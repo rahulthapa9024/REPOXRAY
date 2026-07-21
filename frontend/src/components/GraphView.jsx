@@ -1,5 +1,5 @@
-import React, { useMemo, useEffect } from 'react';
-import ReactFlow, { Background, Controls, MarkerType, useNodesState, useEdgesState } from 'reactflow';
+import { useEffect } from 'react';
+import ReactFlow, { Background, Controls, MarkerType, useNodesState, useEdgesState, useReactFlow } from 'reactflow';
 import 'reactflow/dist/style.css';
 import dagre from 'dagre';
 import CustomNode from './CustomNode';
@@ -13,7 +13,6 @@ const dagreGraph = new dagre.graphlib.Graph();
 dagreGraph.setDefaultEdgeLabel(() => ({}));
 
 const getLayoutedElements = (nodes, edges, direction = 'TB') => {
-  const isHorizontal = direction === 'LR';
   dagreGraph.setGraph({ rankdir: direction });
 
   nodes.forEach((node) => {
@@ -39,6 +38,18 @@ const getLayoutedElements = (nodes, edges, direction = 'TB') => {
 
   return { nodes: layoutedNodes, edges };
 };
+
+function FitGraphView({ nodes }) {
+  const { fitView } = useReactFlow();
+
+  useEffect(() => {
+    if (nodes.length > 0) {
+      requestAnimationFrame(() => fitView({ padding: 0.2, duration: 300 }));
+    }
+  }, [fitView, nodes]);
+
+  return null;
+}
 
 export default function GraphView({ rawNodes, rawEdges, onNodeClick }) {
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
@@ -85,7 +96,7 @@ export default function GraphView({ rawNodes, rawEdges, onNodeClick }) {
   }, [rawNodes, rawEdges, setNodes, setEdges]);
 
   return (
-    <div style={{ width: '100%', height: '100%' }}>
+    <div className="h-full w-full">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -100,8 +111,15 @@ export default function GraphView({ rawNodes, rawEdges, onNodeClick }) {
         fitView
         minZoom={0.1}
         maxZoom={1.5}
+        onInit={(instance) => {
+          if (nodes.length > 0) {
+            instance.fitView({ padding: 0.2 });
+          }
+        }}
         attributionPosition="bottom-right"
+        style={{ width: '100%', height: '100%' }}
       >
+        <FitGraphView nodes={nodes} />
         <Background color="rgba(255,255,255,0.05)" gap={20} size={1} />
         <Controls showInteractive={false} />
       </ReactFlow>

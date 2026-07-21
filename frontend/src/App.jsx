@@ -1,94 +1,56 @@
-import React, { useState } from 'react';
-import ControlPanel from './components/ControlPanel';
-import GraphView from './components/GraphView';
-import CodeViewer from './components/CodeViewer';
+import { useEffect, useState } from 'react';
+import { useAuth, useUser } from '@clerk/clerk-react';
+import DashboardPage from './components/DashboardPage';
+import SignupPage from './components/SignupPage';
+import { useBackendAuth } from './hooks/useBackendAuth';
+
+function navigate(path) {
+    window.history.pushState({}, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+}
 
 function App() {
-  const [loading, setLoading] = useState(false);
-  const [analysisData, setAnalysisData] = useState(null);
-  const [rawNodes, setRawNodes] = useState([]);
-  const [rawEdges, setRawEdges] = useState([]);
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [fileContent, setFileContent] = useState(null);
+    const { isLoaded, isSignedIn, getToken } = useAuth();
+    const { user } = useUser();
+    const [path, setPath] = useState(window.location.pathname);
+    const { isBackendAuthenticated, error: authError } = useBackendAuth({ isLoaded, isSignedIn, getToken, user });
 
-  const handleAnalyze = async (repoUrl) => {
-    setLoading(true);
-    setAnalysisData(null);
-    try {
-      const response = await fetch('http://localhost:3000/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repoUrl })
-      });
-      
-      const data = await response.json();
-      
-      if (data.success && data.diagramData) {
-        setAnalysisData({
-          repoName: data.repoName,
-          totalFiles: data.totalFiles
-        });
-        setRawNodes(data.diagramData.nodes);
-        setRawEdges(data.diagramData.edges);
-        setSelectedFile(null); // Reset code viewer on new analysis
-      } else {
-        alert(data.error || 'Failed to analyze repository');
-      }
-    } catch (error) {
-      console.error(error);
-      alert('Network error connecting to backend. Is the server running?');
-    } finally {
-      setLoading(false);
+    useEffect(() => {
+        const handlePopState = () => setPath(window.location.pathname);
+        window.addEventListener('popstate', handlePopState);
+        return () => window.removeEventListener('popstate', handlePopState);
+    }, []);
+
+    useEffect(() => {
+        if (isLoaded && isSignedIn && isBackendAuthenticated && path !== '/home') navigate('/home');
+    }, [isBackendAuthenticated, isLoaded, isSignedIn, path]);
+
+    if (!isLoaded) {
+        return <main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">Loading...</main>;
     }
-  };
 
-  const handleNodeClick = async (nodeId) => {
-    if (!analysisData || !analysisData.clonedTo) return;
-    
-    setSelectedFile(nodeId);
-    setFileContent(null); // Show loading state
-
-    try {
-      const response = await fetch('http://localhost:3000/api/file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          repoPath: analysisData.clonedTo, 
-          filePath: nodeId 
-        })
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        setFileContent(data.content);
-      } else {
-        setFileContent(`Error: ${data.error}`);
-      }
-    } catch (error) {
-      console.error(error);
-      setFileContent('Error fetching file content.');
+    if (!isSignedIn) {
+        return <SignupPage />;
     }
-  };
 
-  return (
-    <>
-      <ControlPanel 
-        onAnalyze={handleAnalyze} 
-        loading={loading} 
-        analysisData={analysisData} 
-      />
-      {selectedFile && (
-        <CodeViewer 
-          filePath={selectedFile} 
-          content={fileContent} 
-          onClose={() => setSelectedFile(null)} 
-        />
-      )}
-      <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 1 }}>
-        <GraphView rawNodes={rawNodes} rawEdges={rawEdges} onNodeClick={handleNodeClick} />
-      </div>
-    </>
-  );
+    if (authError) {
+        return (
+            <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
+                <section className="w-full max-w-md rounded-3xl border border-red-500/30 bg-slate-900 p-8">
+                    <p className="text-xs font-bold tracking-[0.3em] text-red-300">AUTHENTICATION ERROR</p>
+                    <h1 className="mt-4 text-3xl font-bold">We could not finish signing you in.</h1>
+                    <p className="mt-3 text-slate-400">{authError}</p>
+                    <button className="mt-6 rounded-xl bg-cyan-400 px-4 py-3 font-semibold text-slate-950" onClick={() => window.location.reload()}>Try again</button>
+                </section>
+            </main>
+        );
+    }
+
+    if (!isBackendAuthenticated || path !== '/home') {
+        return <main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">Preparing your workspace...</main>;
+    }
+
+    return <DashboardPage user={user} />;
 }
 
 export default App;
