@@ -3,18 +3,19 @@ import GraphView from './GraphView';
 import CodeViewer from './CodeViewer';
 import { useRepositoryAnalysis } from '../hooks/useRepositoryAnalysis';
 
-function AstExplorer() {
+function AstExplorer({ diagramType = 'dependency' }) {
     const {
         loading,
         analysisData,
-        rawNodes,
-        rawEdges,
         selectedFile,
         fileContent,
+        diagrams,
         analyzeRepository,
         openFile,
         closeFile
     } = useRepositoryAnalysis();
+
+    const activeDiagram = diagrams[diagramType] || { nodes: [], edges: [] };
 
     const handleAnalyze = async (repoUrl) => {
         try {
@@ -29,13 +30,13 @@ function AstExplorer() {
             <ControlPanel onAnalyze={handleAnalyze} loading={loading} analysisData={analysisData} />
             {selectedFile && <CodeViewer filePath={selectedFile} content={fileContent} onClose={closeFile} />}
             <div className="absolute inset-0 z-[1] h-full w-full">
-                <GraphView rawNodes={rawNodes} rawEdges={rawEdges} onNodeClick={openFile} />
+                <GraphView rawNodes={activeDiagram.nodes} rawEdges={activeDiagram.edges} onNodeClick={openFile} />
             </div>
-            {analysisData && rawNodes.length === 0 && (
+            {analysisData && activeDiagram.nodes.length === 0 && (
                 <div className="absolute inset-0 z-[2] flex items-center justify-center p-6 text-center pointer-events-none">
                     <div className="rounded-xl border border-slate-700 bg-slate-900/90 px-6 py-5 shadow-xl backdrop-blur">
-                        <p className="font-semibold text-white">No AST nodes were found</p>
-                        <p className="mt-2 max-w-sm text-sm text-slate-400">This repository does not contain supported JavaScript or TypeScript files to display.</p>
+                        <p className="font-semibold text-white">No diagram nodes were found</p>
+                        <p className="mt-2 max-w-sm text-sm text-slate-400">This repository does not contain enough supported JavaScript or TypeScript metadata for this diagram.</p>
                     </div>
                 </div>
             )}

@@ -9,6 +9,7 @@ export function useRepositoryAnalysis() {
     const [rawEdges, setRawEdges] = useState([]);
     const [selectedFile, setSelectedFile] = useState(null);
     const [fileContent, setFileContent] = useState(null);
+    const [diagrams, setDiagrams] = useState({ dependency: { nodes: [], edges: [] }, architecture: { nodes: [], edges: [] }, uml: { nodes: [], edges: [] } });
 
     const analyzeRepository = async (repoUrl) => {
         setLoading(true);
@@ -33,6 +34,7 @@ export function useRepositoryAnalysis() {
             });
             setRawNodes(data.diagramData.nodes);
             setRawEdges(data.diagramData.edges);
+            setDiagrams(data.diagrams || { dependency: data.diagramData, architecture: { nodes: [], edges: [] }, uml: { nodes: [], edges: [] } });
             setSelectedFile(null);
         } finally {
             setLoading(false);
@@ -61,6 +63,7 @@ export function useRepositoryAnalysis() {
     return {
         loading,
         analysisData,
+        diagrams,
         rawNodes,
         rawEdges,
         selectedFile,

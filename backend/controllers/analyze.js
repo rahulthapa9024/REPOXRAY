@@ -2,7 +2,9 @@ import path from 'path';
 import fs from 'fs-extra';
 import { cloneRepo } from '../services/cloneRepo.js';
 import { parseRepository } from '../services/parser.js';
-import { generateDiagram } from '../services/diagram.js';
+import { generateDependencyDiagram } from '../services/diagrams/dependency.js';
+import { generateArchitectureDiagram } from '../services/diagrams/architecture.js';
+import { generateUmlDiagram } from '../services/diagrams/uml.js';
 
 const IGNORED_DIRS = new Set([
     'node_modules',
@@ -50,14 +52,19 @@ export async function analyzeRepository(req, res, next) {
         const { tempPath, repoName } = await cloneRepo(repoUrl);
         const totalFiles = await countFilesRecursively(tempPath);
         const parsedFiles = await parseRepository(tempPath);
-        const diagramData = await generateDiagram(parsedFiles);
+        const diagrams = {
+            dependency: generateDependencyDiagram(parsedFiles),
+            architecture: generateArchitectureDiagram(parsedFiles),
+            uml: generateUmlDiagram(parsedFiles)
+        };
 
         return res.json({
             success: true,
             repoName,
             clonedTo: tempPath,
             totalFiles,
-            diagramData
+            diagramData: diagrams.dependency,
+            diagrams
         });
     } catch (error) {
         next(error);

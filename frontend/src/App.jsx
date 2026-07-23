@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useAuth, useUser } from '@clerk/clerk-react';
-import DashboardPage from './components/DashboardPage';
-import SignupPage from './components/SignupPage';
+import DashboardPage from './pages/DashboardPage';
+import LandingPage from './pages/LandingPage';
+import SignupPage from './pages/SignupPage';
 import { useBackendAuth } from './hooks/useBackendAuth';
 
 function navigate(path) {
@@ -30,7 +31,7 @@ function App() {
     }
 
     if (!isSignedIn) {
-        return <SignupPage />;
+        return path === '/sign-up' ? <SignupPage /> : <LandingPage onNavigate={navigate} />;
     }
 
     if (authError) {
