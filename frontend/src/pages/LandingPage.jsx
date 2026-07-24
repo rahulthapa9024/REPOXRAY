@@ -93,19 +93,37 @@ const FEATURES = [
     file: 'ast-parser.ts',
     icon: ScanLine,
     color: '#A6C8FF',
-    body: 'Every file is parsed down to its AST, so relationships come from the code itself — not guesses from file names or imports.',
+    title: 'Deep AST Parsing',
+    body: 'RepoXRay doesn\'t skim the surface — it parses every single file in your repository down to its Abstract Syntax Tree. This means every function call, every import, every class definition and interface contract is captured with full precision. Unlike tools that guess relationships from folder names or filename conventions, RepoXRay reads the code exactly as the compiler does.',
+    points: [
+      'Supports TypeScript, JavaScript, Python, Java, and more',
+      'Captures function signatures, class hierarchies, and generics',
+      'Zero false positives — relationships come from actual code, not heuristics',
+    ],
   },
   {
     file: 'dependency-graph.ts',
     icon: Network,
     color: '#5227FF',
-    body: 'Modules, classes, and services become an interactive graph you can zoom, filter, and trace across the whole repo.',
+    title: 'Interactive Dependency Graph',
+    body: 'Every module, class, and service in your codebase becomes a live node in an interactive graph. You can zoom into a single microservice, filter by file type, trace how a change in one module ripples across the entire system, or isolate circular dependencies that are slowing down your builds. The graph updates in real time as your repository evolves.',
+    points: [
+      'Zoomable, pannable, filterable node graph',
+      'Detect circular dependencies and orphaned modules instantly',
+      'Trace import chains across dozens of nested directories',
+    ],
   },
   {
     file: 'refactor-insights.ts',
     icon: Sparkles,
     color: '#FF9FFC',
-    body: 'Complexity hotspots get flagged automatically, with AI-generated refactor suggestions before they turn into tech debt.',
+    title: 'AI-Powered Refactor Insights',
+    body: 'RepoXRay continuously monitors your codebase for complexity hotspots — functions that are too long, modules that are too tightly coupled, and patterns that signal future technical debt. When it finds one, it doesn\'t just flag it. It generates a concrete, context-aware refactor suggestion using the surrounding code, so you can act immediately rather than defer the problem to next sprint.',
+    points: [
+      'Automatic complexity scoring per file, function, and module',
+      'AI suggestions include example refactored code snippets',
+      'Prioritised by impact — biggest wins surfaced first',
+    ],
   },
 ];
 
@@ -206,51 +224,61 @@ function LandingPage({ onNavigate }) {
       </section>
 
       <section id="how-it-works" className="relative z-10 w-full px-6 py-24 md:px-12 lg:px-24 2xl:px-32 bg-slate-900/40 border-y border-white/5 backdrop-blur-sm">
-        <div className="mb-12 flex flex-col items-center justify-center text-center">
+        <div className="mb-14 flex flex-col items-center justify-center text-center">
           <p className="font-mono text-sm font-semibold tracking-[0.25em] text-[#A6C8FF]">HOW IT WORKS</p>
           <h2 className="mt-4 text-3xl font-bold md:text-4xl">Deep insight into your codebase</h2>
+          <p className="mt-4 max-w-xl text-base text-indigo-200/60">Three layers of analysis work together to give you a complete, living picture of your repository — from raw syntax to actionable intelligence.</p>
         </div>
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:gap-10">
-          {FEATURES.map(({ file, icon: Icon, color, body }) => (
-            <div
-              key={file}
-              className="group overflow-hidden rounded-2xl border border-white/10 bg-slate-950/60 shadow-2xl shadow-black/40 backdrop-blur-xl transition-all duration-300 hover:-translate-y-2 hover:border-white/20 hover:bg-slate-900/80 hover:shadow-[0_20px_40px_rgba(82,39,255,0.15)]"
-            >
-              <div className="flex items-center gap-3 border-b border-white/10 px-6 py-4 bg-white/5 transition-colors group-hover:bg-white/10">
-                <div className="rounded-lg bg-white/5 p-2" style={{ boxShadow: `0 0 10px ${color}20` }}>
-                  <Icon className="h-5 w-5" style={{ color }} />
+        <div className="mx-auto flex max-w-3xl flex-col gap-0">
+          {FEATURES.map(({ file, icon: Icon, color, title, body, points }, index) => (
+            <div key={file} className="relative flex gap-6">
+              {/* Step indicator + connector */}
+              <div className="flex flex-col items-center">
+                <div
+                  className="z-10 grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/15 bg-slate-950 shadow-lg"
+                  style={{ boxShadow: `0 0 16px ${color}44` }}
+                >
+                  <Icon className="h-4 w-4" style={{ color }} />
                 </div>
-                <span className="font-mono text-sm font-medium text-indigo-100/90">{file}</span>
+                {index < FEATURES.length - 1 && (
+                  <div className="mt-1 w-px flex-1 bg-gradient-to-b from-white/15 to-transparent" style={{ minHeight: '2.5rem' }} />
+                )}
               </div>
-              <div className="p-6 md:p-8">
-                <p className="text-base leading-relaxed text-indigo-200/70 group-hover:text-indigo-100/90 transition-colors">{body}</p>
+
+              {/* Card */}
+              <div className="group mb-6 flex-1 overflow-hidden rounded-2xl border border-white/10 bg-slate-950/60 shadow-2xl shadow-black/40 backdrop-blur-xl transition-all duration-300 hover:border-white/20 hover:bg-slate-900/80 hover:shadow-[0_20px_40px_rgba(82,39,255,0.15)]">
+                {/* Card header */}
+                <div className="flex items-center gap-3 border-b border-white/10 px-6 py-4 bg-white/5 transition-colors group-hover:bg-white/10">
+                  <div className="rounded-lg bg-white/5 p-2" style={{ boxShadow: `0 0 10px ${color}20` }}>
+                    <Icon className="h-5 w-5" style={{ color }} />
+                  </div>
+                  <span className="font-mono text-sm font-medium text-indigo-100/90">{file}</span>
+                  <span className="ml-auto font-mono text-xs text-slate-500">Step {index + 1}</span>
+                </div>
+                {/* Card body */}
+                <div className="p-6 md:p-8">
+                  <h3 className="mb-3 text-lg font-bold text-white">{title}</h3>
+                  <p className="text-sm leading-relaxed text-indigo-200/70 group-hover:text-indigo-100/90 transition-colors">{body}</p>
+                  {points && (
+                    <ul className="mt-5 space-y-2.5">
+                      {points.map((point) => (
+                        <li key={point} className="flex items-start gap-2.5 text-sm text-slate-400 group-hover:text-slate-300 transition-colors">
+                          <span
+                            className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{ background: color, boxShadow: `0 0 6px ${color}` }}
+                          />
+                          {point}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </div>
             </div>
           ))}
         </div>
       </section>
 
-      <section className="relative z-10 flex w-full flex-col items-center justify-center px-6 py-32 md:px-12 lg:px-24">
-        <div className="relative w-full max-w-5xl overflow-hidden rounded-3xl border border-white/20 bg-gradient-to-b from-white/10 to-transparent p-1 shadow-[0_0_50px_rgba(82,39,255,0.15)] backdrop-blur-xl">
-          <div className="absolute -left-40 -top-40 h-[300px] w-[300px] rounded-full bg-[#5227FF] opacity-20 blur-[100px]"></div>
-          <div className="absolute -bottom-40 -right-40 h-[300px] w-[300px] rounded-full bg-[#FF9FFC] opacity-20 blur-[100px]"></div>
-          <div className="relative rounded-2xl bg-slate-950/80 px-8 py-20 text-center sm:px-16 md:py-24">
-            <h2 className="text-4xl font-extrabold tracking-tight sm:text-5xl md:text-6xl bg-clip-text text-transparent bg-gradient-to-b from-white to-[#A6C8FF]/80">
-              Your architecture is already written.
-            </h2>
-            <p className="mx-auto mt-6 max-w-2xl text-lg text-indigo-200/70 md:text-xl">
-              Let RepoXRay read it, diagram it, and tell you where the complexity lives. Start exploring your code visually today.
-            </p>
-            <button
-              className="mt-10 inline-flex items-center gap-2 rounded-xl bg-white px-8 py-4 font-bold text-slate-950 shadow-[0_0_30px_rgba(255,255,255,0.2)] transition-all hover:scale-105 hover:bg-slate-100 hover:shadow-[0_0_40px_rgba(255,255,255,0.4)]"
-              onClick={() => onNavigate('/sign-up')}
-            >
-              <ScanLine className="h-5 w-5" />
-              Connect a repository
-            </button>
-          </div>
-        </div>
-      </section>
 
       <footer className="relative z-10 w-full border-t border-white/5 bg-slate-950/50 px-6 py-12 text-center backdrop-blur-md md:px-12">
         <div className="mx-auto flex flex-col items-center justify-between gap-4 md:flex-row md:px-12 lg:px-24 2xl:px-32">
