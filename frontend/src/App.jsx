@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useAuth, useUser } from '@clerk/clerk-react';
-import DashboardPage from './pages/DashboardPage';
+import DashboardHomePage from './pages/DashboardHomePage';
+import OverviewPage from './pages/OverviewPage';
+import DependencyGraphPage from './pages/DependencyGraphPage';
+import ArchitectureDiagramPage from './pages/ArchitectureDiagramPage';
+import UMLClassDiagramPage from './pages/UMLClassDiagramPage';
+import CodeQualityPage from './pages/CodeQualityPage';
 import LandingPage from './pages/LandingPage';
 import SignupPage from './pages/SignupPage';
 import { useBackendAuth } from './hooks/useBackendAuth';
-
-function navigate(path) {
-    window.history.pushState({}, '', path);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-}
+import { navigate } from './lib/navigation';
 
 function App() {
     const { isLoaded, isSignedIn, getToken } = useAuth();
@@ -23,7 +24,9 @@ function App() {
     }, []);
 
     useEffect(() => {
-        if (isLoaded && isSignedIn && isBackendAuthenticated && path !== '/home') navigate('/home');
+        if (isLoaded && isSignedIn && isBackendAuthenticated && !path.startsWith('/home')) {
+            navigate('/home');
+        }
     }, [isBackendAuthenticated, isLoaded, isSignedIn, path]);
 
     if (!isLoaded) {
@@ -47,11 +50,26 @@ function App() {
         );
     }
 
-    if (!isBackendAuthenticated || path !== '/home') {
+    if (!isBackendAuthenticated || !path.startsWith('/home')) {
         return <main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">Preparing your workspace...</main>;
     }
 
-    return <DashboardPage user={user} />;
+    switch (path) {
+        case '/home':
+            return <DashboardHomePage user={user} />;
+        case '/home/overview':
+            return <OverviewPage user={user} />;
+        case '/home/dependency':
+            return <DependencyGraphPage user={user} />;
+        case '/home/architecture':
+            return <ArchitectureDiagramPage user={user} />;
+        case '/home/uml':
+            return <UMLClassDiagramPage user={user} />;
+        case '/home/quality':
+            return <CodeQualityPage user={user} />;
+        default:
+            return <DashboardHomePage user={user} />;
+    }
 }
 
 export default App;

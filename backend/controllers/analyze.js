@@ -5,6 +5,7 @@ import { parseRepository } from '../services/parser.js';
 import { generateDependencyDiagram } from '../services/diagrams/dependency.js';
 import { generateArchitectureDiagram } from '../services/diagrams/architecture.js';
 import { generateUmlDiagram } from '../services/diagrams/uml.js';
+import { parseTechStack } from '../services/techStackParser.js';
 
 const IGNORED_DIRS = new Set([
     'node_modules',
@@ -58,13 +59,29 @@ export async function analyzeRepository(req, res, next) {
             uml: generateUmlDiagram(parsedFiles)
         };
 
+        // Parse Tech Stack
+        const techStack = await parseTechStack(tempPath);
+
+        // Read README.md
+        let readme = null;
+        const possibleReadmeNames = ['README.md', 'readme.md', 'Readme.md', 'README.MD'];
+        for (const name of possibleReadmeNames) {
+            const readmePath = path.join(tempPath, name);
+            if (await fs.pathExists(readmePath)) {
+                readme = await fs.readFile(readmePath, 'utf-8');
+                break;
+            }
+        }
+
         return res.json({
             success: true,
             repoName,
             clonedTo: tempPath,
             totalFiles,
             diagramData: diagrams.dependency,
-            diagrams
+            diagrams,
+            techStack,
+            readme
         });
     } catch (error) {
         next(error);
