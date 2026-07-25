@@ -2,6 +2,7 @@ import { SignUp } from '@clerk/clerk-react';
 import { GitBranch, CheckCircle2, Zap, Shield, ChevronRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Lightfall from '@/components/Lightfall';
+import { dark } from "@clerk/themes";
 
 function SignupPage() {
     return (
@@ -92,7 +93,9 @@ function SignupPage() {
                             <SignUp
                                 routing="hash"
                                 fallbackRedirectUrl="/home"
+                                
                                 appearance={{
+                                  baseTheme: dark,
                                     variables: {
                                       colorPrimary: "#7C5CFF",
                                       colorBackground: "rgba(15, 23, 42, 0.65)",
@@ -134,12 +137,11 @@ function SignupPage() {
                                       socialButtonsBlockButton: {
                                         background: "rgba(255,255,255,0.05)",
                                         border: "1px solid rgba(255,255,255,0.08)",
-                                        color: "#fff",
                                         transition: "all 0.25s ease",
                                       },
                                   
                                       socialButtonsBlockButtonText: {
-                                        color: "#fff",
+                                        color: "#ffffff",
                                       },
                                   
                                       formFieldInput: {
