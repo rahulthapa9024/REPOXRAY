@@ -66,7 +66,7 @@ function DashboardLayout({ user, children }) {
                     {children}
                 </main>
             </div>
-            <Footer />
+            <Footer user={user} currentPath={currentPath} />
         </div>
     );
 }

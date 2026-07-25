@@ -10,6 +10,7 @@ import LandingPage from './pages/LandingPage';
 import SignupPage from './pages/SignupPage';
 import { useBackendAuth } from './hooks/useBackendAuth';
 import { navigate } from './lib/navigation';
+import PageLoader from './components/PageLoader';
 
 function App() {
     const { isLoaded, isSignedIn, getToken } = useAuth();
@@ -30,7 +31,7 @@ function App() {
     }, [isBackendAuthenticated, isLoaded, isSignedIn, path]);
 
     if (!isLoaded) {
-        return <main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">Loading...</main>;
+        return <PageLoader variant="boot" />;
     }
 
     if (!isSignedIn) {
@@ -51,7 +52,7 @@ function App() {
     }
 
     if (!isBackendAuthenticated || !path.startsWith('/home')) {
-        return <main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">Preparing your workspace...</main>;
+        return <PageLoader variant="prepare" />;
     }
 
     switch (path) {

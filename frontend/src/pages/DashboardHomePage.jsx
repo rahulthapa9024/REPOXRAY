@@ -1,7 +1,6 @@
 import { motion } from 'framer-motion';
-import { GitBranch, Network, Box, Activity, HeartPulse, ArrowUpRight, ScanLine, Sparkles } from 'lucide-react';
+import { Network, Box, Activity, HeartPulse, ArrowUpRight, ScanLine, Terminal } from 'lucide-react';
 import DashboardLayout from '../components/DashboardLayout';
-import Lightfall from '../components/Lightfall';
 import { navigate } from '../lib/navigation';
 
 const FEATURES = [
@@ -9,237 +8,191 @@ const FEATURES = [
         id: 'overview',
         path: '/home/overview',
         label: 'Overview',
-        description: 'Get a birds-eye view of your entire tech stack — frameworks, languages, file structure, and key details — all parsed directly from your codebase.',
+        artifact: 'overview.map',
+        description: 'A birds-eye read of your stack — frameworks, languages, and file structure parsed straight from the source.',
         icon: ScanLine,
-        color: '#A6C8FF',
-        glow: 'rgba(166,200,255,0.2)',
-        tag: 'Tech Stack',
+        color: '#5EEAD4',
     },
     {
         id: 'dependency',
         path: '/home/dependency',
         label: 'Dependency Graph',
-        description: 'Visualize every import and module relationship as an interactive graph. Zoom, filter, and trace connections across your entire repository.',
+        artifact: 'dependency.graph',
+        description: 'Every import and module relationship as an interactive graph. Zoom, filter, trace a connection end to end.',
         icon: Network,
-        color: '#5227FF',
-        glow: 'rgba(82,39,255,0.2)',
-        tag: 'Graph',
+        color: '#8B8FFF',
     },
     {
         id: 'architecture',
         path: '/home/architecture',
         label: 'Architecture Diagram',
-        description: 'Group modules, services, and folders into a layered architecture view. Instantly understand how your system is structured end-to-end.',
+        artifact: 'architecture.sys',
+        description: 'Modules, services, and folders grouped into a layered view of how the system actually fits together.',
         icon: Box,
-        color: '#FF9FFC',
-        glow: 'rgba(255,159,252,0.2)',
-        tag: 'Structure',
+        color: '#F472B6',
     },
     {
         id: 'uml',
         path: '/home/uml',
         label: 'UML Class Diagram',
-        description: 'Explore all classes, interfaces, and inheritance chains. Auto-generated UML that stays perfectly in sync with your actual code.',
+        artifact: 'classes.uml',
+        description: 'Classes, interfaces, and inheritance chains — regenerated automatically so it never drifts from the code.',
         icon: Activity,
-        color: '#A6C8FF',
-        glow: 'rgba(166,200,255,0.2)',
-        tag: 'Classes',
+        color: '#5EEAD4',
     },
     {
         id: 'quality',
         path: '/home/quality',
         label: 'Code Quality',
-        description: 'Track complexity hotspots, code smells, and maintainability signals. AI-generated refactor suggestions before they become tech debt.',
+        artifact: 'quality.diff',
+        description: 'Complexity hotspots and code smells, with refactor suggestions before they harden into tech debt.',
         icon: HeartPulse,
-        color: '#FF9FFC',
-        glow: 'rgba(255,159,252,0.2)',
-        tag: 'Coming Soon',
+        color: '#FBBF24',
         comingSoon: true,
     },
 ];
 
-const fadeUp = {
-    hidden: { opacity: 0, y: 28 },
-    show: (i) => ({ opacity: 1, y: 0, transition: { delay: i * 0.08, duration: 0.5, ease: 'easeOut' } }),
+const rowVariants = {
+    hidden: { opacity: 0, x: -12 },
+    show: (i) => ({
+        opacity: 1,
+        x: 0,
+        transition: { delay: 0.5 + i * 0.09, duration: 0.4, ease: 'easeOut' },
+    }),
 };
 
-function FeatureCard({ feature, index }) {
+function ToolRow({ feature, index, isLast }) {
     const Icon = feature.icon;
     return (
         <motion.div
             custom={index}
-            variants={fadeUp}
+            variants={rowVariants}
             initial="hidden"
             animate="show"
-            whileHover={{ y: -6, transition: { duration: 0.2 } }}
-            className={`group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-950/60 backdrop-blur-xl shadow-2xl transition-all duration-300 hover:border-white/20 hover:shadow-[0_20px_40px_rgba(82,39,255,0.15)] ${feature.comingSoon ? 'opacity-70' : 'cursor-pointer'}`}
+            whileHover={feature.comingSoon ? {} : { x: 3, transition: { duration: 0.15 } }}
             onClick={() => !feature.comingSoon && navigate(feature.path)}
+            role={feature.comingSoon ? undefined : 'button'}
+            tabIndex={feature.comingSoon ? undefined : 0}
+            onKeyDown={(e) => {
+                if (!feature.comingSoon && (e.key === 'Enter' || e.key === ' ')) navigate(feature.path);
+            }}
+            className={`group relative flex items-start gap-3 border-b border-white/[0.06] py-5 pr-4 outline-none transition-colors duration-200 last:border-b-0 ${
+                feature.comingSoon
+                    ? 'opacity-50'
+                    : 'cursor-pointer hover:bg-white/[0.025] focus-visible:bg-white/[0.04]'
+            }`}
         >
-            {/* Glow blob */}
-            <div
-                className="pointer-events-none absolute -top-10 -left-10 h-40 w-40 rounded-full blur-3xl opacity-30 group-hover:opacity-50 transition-opacity duration-500"
-                style={{ background: feature.glow }}
-            />
+            {/* tree connector — echoes a repo directory listing */}
+            <span
+                aria-hidden="true"
+                className="w-6 flex-shrink-0 select-none pl-3 pt-1.5 font-mono text-[13px] text-white/15"
+            >
+                {isLast ? '└─' : '├─'}
+            </span>
 
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-white/8 px-6 py-4 bg-white/5 group-hover:bg-white/8 transition-colors">
-                <div className="flex items-center gap-3">
-                    <div className="rounded-xl p-2.5 bg-white/5 border border-white/10" style={{ boxShadow: `0 0 16px ${feature.color}22` }}>
-                        <Icon className="h-5 w-5" style={{ color: feature.color }} />
-                    </div>
-                    <span className="font-semibold text-white text-sm tracking-tight">{feature.label}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                    <span
-                        className="rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase"
-                        style={{
-                            background: feature.comingSoon ? 'rgba(251,191,36,0.1)' : `${feature.color}18`,
-                            color: feature.comingSoon ? '#FCD34D' : feature.color,
-                            border: `1px solid ${feature.comingSoon ? 'rgba(251,191,36,0.25)' : feature.color + '30'}`,
-                        }}
-                    >
-                        {feature.tag}
-                    </span>
-                    {!feature.comingSoon && (
-                        <ArrowUpRight
-                            className="h-4 w-4 text-slate-500 group-hover:text-white transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                        />
+            {/* icon */}
+            <div
+                className="relative mt-0.5 flex-shrink-0 grid h-9 w-9 place-items-center rounded-lg border"
+                style={{ borderColor: `${feature.color}30`, background: `${feature.color}0D` }}
+            >
+                <Icon className="h-4 w-4" style={{ color: feature.color }} />
+            </div>
+
+            {/* text */}
+            <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                    <span className="text-[15px] font-semibold text-white">{feature.label}</span>
+                    <span className="font-mono text-[11px] tracking-tight text-white/30">{feature.artifact}</span>
+                    {feature.comingSoon && (
+                        <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                            Queued
+                        </span>
                     )}
                 </div>
-            </div>
-
-            {/* Body */}
-            <div className="flex flex-1 flex-col justify-between p-6">
-                <p className="text-sm leading-relaxed text-slate-400 group-hover:text-slate-300 transition-colors duration-200">
+                <p className="mt-1.5 text-[13.5px] leading-relaxed text-slate-500 transition-colors duration-200 group-hover:text-slate-400">
                     {feature.description}
                 </p>
-                {!feature.comingSoon && (
-                    <button
-                        className="mt-6 flex items-center gap-2 self-start rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-300 transition-all hover:bg-white/10 hover:text-white"
-                        onClick={(e) => { e.stopPropagation(); navigate(feature.path); }}
-                    >
-                        Open {feature.label}
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                    </button>
-                )}
             </div>
+
+            {!feature.comingSoon && (
+                <ArrowUpRight className="mt-1 h-4 w-4 flex-shrink-0 text-white/20 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-white" />
+            )}
         </motion.div>
     );
 }
 
 function DashboardHomePage({ user }) {
     const firstName = user?.firstName || user?.primaryEmailAddress?.emailAddress?.split('@')[0] || 'there';
+    const activeCount = FEATURES.filter((f) => !f.comingSoon).length;
 
     return (
         <DashboardLayout user={user}>
-            {/* Subtle ambient background glow (no full Lightfall overlay to keep perf fine inside layout) */}
-            <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-                <div className="absolute -top-40 left-1/4 h-[500px] w-[500px] rounded-full bg-[#5227FF] opacity-10 blur-[120px]" />
-                <div className="absolute top-1/2 -right-20 h-[400px] w-[400px] rounded-full bg-[#A6C8FF] opacity-8 blur-[100px]" />
-                <div className="absolute bottom-0 left-10 h-[300px] w-[300px] rounded-full bg-[#FF9FFC] opacity-8 blur-[100px]" />
-            </div>
+            {/* blueprint grid backdrop */}
+            <div
+                aria-hidden="true"
+                className="pointer-events-none fixed inset-0 z-0 opacity-[0.06]"
+                style={{
+                    backgroundImage:
+                        'linear-gradient(rgba(94,234,212,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(94,234,212,0.5) 1px, transparent 1px)',
+                    backgroundSize: '42px 42px',
+                }}
+            />
+            <div className="pointer-events-none fixed inset-0 z-0 bg-gradient-to-b from-[#05070A] via-transparent to-[#05070A]" />
 
-            <div className="relative z-10">
-                {/* Hero Section */}
+            <div className="relative z-10 mx-auto max-w-2xl py-10">
+                {/* header */}
                 <motion.div
-                    initial={{ opacity: 0, y: -20 }}
+                    initial={{ opacity: 0, y: -12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5 }}
-                    className="mb-12"
+                    className="mb-8"
                 >
-                    <div className="flex items-center gap-3 mb-4">
-                        <div className="h-px flex-1 bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-                        <span className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-xs font-semibold tracking-widest text-slate-400 uppercase">
-                            <span className="relative flex h-2 w-2">
-                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#A6C8FF] opacity-75" />
-                                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#A6C8FF]" />
-                            </span>
-                            Workspace Active
-                        </span>
-                        <div className="h-px flex-1 bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+                    <div className="mb-5 flex items-center gap-2 font-mono text-[11px] text-emerald-300/70">
+                        <Terminal className="h-3.5 w-3.5" />
+                        <span>repo-x-ray</span>
+                        <span className="text-white/20">/</span>
+                        <span className="text-white/40">{firstName.toLowerCase()}</span>
+                        <span className="ml-1 inline-block h-3 w-[6px] animate-pulse bg-emerald-300/70 motion-reduce:animate-none" />
                     </div>
 
-                    <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl bg-clip-text text-transparent bg-gradient-to-r from-white via-indigo-100 to-[#A6C8FF]">
-                        Welcome back, {firstName} 👋
+                    <h1 className="text-3xl font-bold tracking-tight text-white sm:text-[2.15rem]">
+                        Welcome back, {firstName}
                     </h1>
-                    <p className="mt-4 max-w-2xl text-lg text-slate-400 leading-relaxed">
-                        Your repository intelligence hub. Pick a tool below to start exploring — from high-level architecture to line-level quality signals.
+                    <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-slate-500">
+                        Point a tool at your repository and see straight through it — structure, dependencies, and
+                        quality, generated on demand.
                     </p>
-
-                    {/* Quick stats row */}
-                    <div className="mt-8 flex flex-wrap gap-4">
-                        {[
-                            { label: 'Tools Available', value: '4', color: '#A6C8FF' },
-                            { label: 'Coming Soon', value: '1', color: '#FCD34D' },
-                            { label: 'AI-Powered', value: '100%', color: '#FF9FFC' },
-                        ].map((stat) => (
-                            <div
-                                key={stat.label}
-                                className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-5 py-3 backdrop-blur-md"
-                            >
-                                <span className="text-2xl font-extrabold" style={{ color: stat.color }}>{stat.value}</span>
-                                <span className="text-sm text-slate-400">{stat.label}</span>
-                            </div>
-                        ))}
-                    </div>
                 </motion.div>
 
-                {/* Section Heading */}
-                <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 0.25, duration: 0.4 }}
-                    className="mb-6 flex items-center gap-4"
-                >
-                    <div>
-                        <p className="font-mono text-xs font-semibold tracking-[0.25em] text-[#A6C8FF] uppercase">Explore Tools</p>
-                        <h2 className="mt-1 text-xl font-bold text-white">Deep insight into your codebase</h2>
-                    </div>
-                    <div className="ml-auto flex items-center gap-2 text-xs text-slate-500">
-                        <Sparkles className="h-4 w-4 text-[#FF9FFC]" />
-                        <span>AST-level precision</span>
-                    </div>
-                </motion.div>
-
-                {/* Feature Cards Grid */}
-                <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-                    {FEATURES.map((feature, i) => (
-                        <FeatureCard key={feature.id} feature={feature} index={i} />
-                    ))}
+                {/* section label */}
+                <div className="mb-1 flex items-center justify-between px-1">
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-white/35">
+                        Scan Tools
+                    </p>
+                    <p className="font-mono text-[11px] text-white/25">{activeCount} online</p>
                 </div>
 
-                {/* Bottom CTA */}
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.6, duration: 0.5 }}
-                    className="mt-12 overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-white/5 to-transparent p-[1px] shadow-[0_0_40px_rgba(82,39,255,0.08)]"
-                >
-                    <div className="relative rounded-3xl bg-slate-950/80 px-8 py-10 text-center backdrop-blur-xl overflow-hidden">
-                        <div className="absolute -left-20 -top-20 h-[200px] w-[200px] rounded-full bg-[#5227FF] opacity-15 blur-[60px]" />
-                        <div className="absolute -bottom-20 -right-20 h-[200px] w-[200px] rounded-full bg-[#FF9FFC] opacity-15 blur-[60px]" />
-                        <div className="relative">
-                            <GitBranch className="mx-auto h-8 w-8 text-[#A6C8FF] mb-4" />
-                            <h3 className="text-2xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-b from-white to-[#A6C8FF]/80">
-                                Ready to explore?
-                            </h3>
-                            <p className="mx-auto mt-3 max-w-md text-sm text-slate-400">
-                                Start with the <span className="text-white font-semibold">Overview</span> to get the full picture of your repository, then drill down into graphs and diagrams.
-                            </p>
-                            <button
-                                onClick={() => navigate('/home/overview')}
-                                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-7 py-3 text-sm font-bold text-slate-900 shadow-[0_0_30px_rgba(255,255,255,0.15)] transition-all hover:scale-105 hover:bg-slate-100"
-                            >
-                                <ScanLine className="h-4 w-4" />
-                                Start with Overview
-                            </button>
-                        </div>
-                    </div>
-                </motion.div>
+                {/* tool list, styled as a directory listing */}
+                <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.015] backdrop-blur-xl">
+                    {/* scan beam sweep — signature element, ties directly to the product name */}
+                    <motion.div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 z-20 h-16 motion-reduce:hidden"
+                        style={{
+                            background:
+                                'linear-gradient(180deg, transparent 0%, rgba(94,234,212,0.16) 45%, rgba(94,234,212,0.55) 50%, rgba(94,234,212,0.16) 55%, transparent 100%)',
+                        }}
+                        initial={{ top: '-15%' }}
+                        animate={{ top: '105%' }}
+                        transition={{ duration: 1.3, delay: 0.15, ease: [0.4, 0, 0.2, 1] }}
+                    />
+                    {FEATURES.map((feature, i) => (
+                        <ToolRow key={feature.id} feature={feature} index={i} isLast={i === FEATURES.length - 1} />
+                    ))}
+                </div>
             </div>
         </DashboardLayout>
     );
 }
 
 export default DashboardHomePage;
-

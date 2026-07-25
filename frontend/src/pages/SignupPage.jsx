@@ -30,9 +30,9 @@ function SignupPage() {
                         href="/" 
                         className="flex items-center gap-3"
                     >
-                        <div className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 shadow-lg shadow-indigo-500/20">
-                            <GitBranch className="h-6 w-6 text-white" />
-                        </div>
+                          <span className="grid h-10 w-10 place-items-center rounded-xl border border-white/15 bg-white/10 shadow-[0_0_15px_rgba(166,200,255,0.15)] transition-all hover:scale-105 hover:bg-white/15">
+        <GitBranch className="h-5 w-5 text-[#A6C8FF]" />
+      </span>
                         <span className="text-xl font-bold tracking-tight text-white">RepoXRay</span>
                     </motion.a>
 
@@ -43,12 +43,9 @@ function SignupPage() {
                         transition={{ delay: 0.2 }}
                         className="mt-20 lg:mt-0"
                     >
-                        <h1 className="max-w-md text-4xl font-extrabold leading-tight text-white md:text-5xl lg:text-6xl">
-                            Master your <span className="bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent">Codebase</span> in seconds.
+                        <h1 className="max-w-md text-4xl font-extrabold leading-tight text-white md:text-5xl lg:text-6xl text-gradient-to-r from-white via-indigo-100 to-[#A6C8FF]">
+                            Master your Codebase in seconds.
                         </h1>
-                        <p className="mt-6 max-w-sm text-lg text-slate-400">
-                            Join 10,000+ developers using AI to visualize repository architecture and find bottlenecks instantly.
-                        </p>
 
                         {/* Feature List */}
                         <ul className="mt-10 space-y-5">
