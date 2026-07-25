@@ -5,7 +5,7 @@ import Footer from './Footer';
 import { dashboardOptions } from '../lib/dashboardOptions';
 import { navigate } from '../lib/navigation';
 
-function DashboardLayout({ user, children }) {
+function DashboardLayout({ user, children, fullWidth = false }) {
     const { signOut } = useClerk();
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [currentPath, setCurrentPath] = useState(window.location.pathname);
@@ -27,7 +27,7 @@ function DashboardLayout({ user, children }) {
     };
 
     return (
-        <div className="min-h-screen bg-slate-950 text-white flex flex-col">
+        <div className={`min-h-screen text-white flex flex-col ${fullWidth ? 'bg-[#020617]' : 'bg-slate-950'}`}>
             <Navbar
                 user={user}
                 menuOpen={mobileMenuOpen}
@@ -39,7 +39,7 @@ function DashboardLayout({ user, children }) {
             />
 
             <div className="flex flex-1 pt-32">
-                <aside className={`${mobileMenuOpen ? 'block' : 'hidden'} absolute inset-x-0 top-32 z-40 border-b border-slate-800 bg-slate-950 p-4 shadow-xl lg:hidden`}>
+                <aside className={`${mobileMenuOpen ? 'block' : 'hidden'} absolute inset-x-0 top-32 z-40 border-b border-white/10 ${fullWidth ? 'bg-[#020617]/90 backdrop-blur-xl' : 'bg-slate-950'} p-4 shadow-xl lg:hidden`}>
                     <p className="mb-4 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Workspace tools</p>
                     <nav className="space-y-2">
                         {dashboardOptions.map((option) => {
@@ -62,7 +62,7 @@ function DashboardLayout({ user, children }) {
                     </nav>
                 </aside>
 
-                <main className="min-h-[calc(100vh-8rem)] min-w-0 flex-1 p-5 lg:p-8 mx-auto w-full max-w-7xl">
+                <main className={`min-h-[calc(100vh-8rem)] min-w-0 flex-1 w-full ${fullWidth ? 'p-0' : 'p-5 lg:p-8 mx-auto max-w-7xl'}`}>
                     {children}
                 </main>
             </div>

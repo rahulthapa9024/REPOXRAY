@@ -1,195 +1,402 @@
-import { motion } from 'framer-motion';
-import { Network, Box, Activity, HeartPulse, ArrowUpRight, ScanLine, Terminal } from 'lucide-react';
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { 
+    Network, 
+    Layers, 
+    Zap, 
+    Microscope, 
+    ArrowRight, 
+    Terminal, 
+    FileCode2, 
+    GitBranch, 
+    Cpu,
+    Dna,
+    ArrowUpRight,
+} from 'lucide-react';
 import DashboardLayout from '../components/DashboardLayout';
+import Lightfall from '../components/Lightfall';
 import { navigate } from '../lib/navigation';
 
 const FEATURES = [
     {
         id: 'overview',
         path: '/home/overview',
-        label: 'Overview',
+        label: 'Source Overview',
         artifact: 'overview.map',
-        description: 'A birds-eye read of your stack — frameworks, languages, and file structure parsed straight from the source.',
-        icon: ScanLine,
-        color: '#5EEAD4',
+        description: 'Deep-scan your stack. Automatic detection of frameworks, languages, and entry points.',
+        icon: Microscope,
+        color: '#A6C8FF',
+        stats: 'Active Scan',
     },
     {
         id: 'dependency',
         path: '/home/dependency',
         label: 'Dependency Graph',
         artifact: 'dependency.graph',
-        description: 'Every import and module relationship as an interactive graph. Zoom, filter, trace a connection end to end.',
+        description: 'Interactive mapping of every module relationship. Trace imports and identify circular logic.',
         icon: Network,
-        color: '#8B8FFF',
+        color: '#5227FF',
+        stats: 'Real-time',
     },
     {
         id: 'architecture',
         path: '/home/architecture',
-        label: 'Architecture Diagram',
+        label: 'System Architecture',
         artifact: 'architecture.sys',
-        description: 'Modules, services, and folders grouped into a layered view of how the system actually fits together.',
-        icon: Box,
-        color: '#F472B6',
+        description: 'High-level abstraction of services and folders. See how your logic layers actually stack.',
+        icon: Layers,
+        color: '#FF9FFC',
+        stats: 'Visualized',
     },
     {
         id: 'uml',
         path: '/home/uml',
-        label: 'UML Class Diagram',
+        label: 'Logic Flow',
         artifact: 'classes.uml',
-        description: 'Classes, interfaces, and inheritance chains — regenerated automatically so it never drifts from the code.',
-        icon: Activity,
-        color: '#5EEAD4',
+        description: 'Auto-generated class diagrams and inheritance chains that stay synced with your latest commit.',
+        icon: Dna,
+        color: '#A6C8FF',
+        stats: 'Static Analysis',
     },
     {
         id: 'quality',
         path: '/home/quality',
         label: 'Code Quality',
         artifact: 'quality.diff',
-        description: 'Complexity hotspots and code smells, with refactor suggestions before they harden into tech debt.',
-        icon: HeartPulse,
-        color: '#FBBF24',
+        description: 'Identify technical debt hotspots and complexity spikes before they hit production.',
+        icon: Zap,
+        color: '#FF9FFC',
         comingSoon: true,
+        stats: 'Queued',
     },
 ];
 
-const rowVariants = {
-    hidden: { opacity: 0, x: -12 },
-    show: (i) => ({
-        opacity: 1,
-        x: 0,
-        transition: { delay: 0.5 + i * 0.09, duration: 0.4, ease: 'easeOut' },
-    }),
+const listVariants = {
+    show: { transition: { staggerChildren: 0.07 } },
 };
 
-function ToolRow({ feature, index, isLast }) {
+const rowVariants = {
+    hidden: { opacity: 0, x: -16 },
+    show: { opacity: 1, x: 0, transition: { duration: 0.38, ease: 'easeOut' } },
+};
+
+function FeatureRow({ feature }) {
     const Icon = feature.icon;
+    const [hovered, setHovered] = useState(false);
+
     return (
         <motion.div
-            custom={index}
             variants={rowVariants}
-            initial="hidden"
-            animate="show"
-            whileHover={feature.comingSoon ? {} : { x: 3, transition: { duration: 0.15 } }}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
             onClick={() => !feature.comingSoon && navigate(feature.path)}
-            role={feature.comingSoon ? undefined : 'button'}
-            tabIndex={feature.comingSoon ? undefined : 0}
-            onKeyDown={(e) => {
-                if (!feature.comingSoon && (e.key === 'Enter' || e.key === ' ')) navigate(feature.path);
-            }}
-            className={`group relative flex items-start gap-3 border-b border-white/[0.06] py-5 pr-4 outline-none transition-colors duration-200 last:border-b-0 ${
+            className={`group relative flex items-center gap-5 rounded-2xl border px-2 py-4 transition-all duration-250 ${
                 feature.comingSoon
-                    ? 'opacity-50'
-                    : 'cursor-pointer hover:bg-white/[0.025] focus-visible:bg-white/[0.04]'
+                    ? 'border-white/8 bg-slate-950/30 opacity-50 cursor-not-allowed'
+                    : 'border-white/10 bg-slate-950/45 backdrop-blur-xl cursor-pointer hover:border-white/20 hover:bg-slate-900/60 hover:shadow-[0_4px_28px_rgba(82,39,255,0.14)]'
             }`}
         >
-            {/* tree connector — echoes a repo directory listing */}
-            <span
-                aria-hidden="true"
-                className="w-6 flex-shrink-0 select-none pl-3 pt-1.5 font-mono text-[13px] text-white/15"
-            >
-                {isLast ? '└─' : '├─'}
-            </span>
+            {/* Hover spotlight */}
+            <AnimatePresence>
+                {hovered && !feature.comingSoon && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="absolute inset-0 z-0 rounded-2xl pointer-events-none"
+                        style={{
+                            background: `radial-gradient(600px circle at var(--mouse-x) var(--mouse-y), ${feature.color}10, transparent 55%)`,
+                        }}
+                    />
+                )}
+            </AnimatePresence>
 
-            {/* icon */}
+            {/* Icon */}
             <div
-                className="relative mt-0.5 flex-shrink-0 grid h-9 w-9 place-items-center rounded-lg border"
-                style={{ borderColor: `${feature.color}30`, background: `${feature.color}0D` }}
+                className="relative z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-all duration-300 group-hover:scale-105"
+                style={{
+                    borderColor: `${feature.color}28`,
+                    background: `${feature.color}0d`,
+                    boxShadow: hovered ? `0 0 18px ${feature.color}1a` : 'none',
+                }}
             >
-                <Icon className="h-4 w-4" style={{ color: feature.color }} />
+                <Icon size={20} style={{ color: feature.color }} />
             </div>
 
-            {/* text */}
-            <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                    <span className="text-[15px] font-semibold text-white">{feature.label}</span>
-                    <span className="font-mono text-[11px] tracking-tight text-white/30">{feature.artifact}</span>
+            {/* Text */}
+            <div className="relative z-10 flex-1 min-w-0">
+                <div className="flex items-center gap-2.5">
+                    <span className="text-sm font-semibold text-white">
+                        {feature.label}
+                    </span>
                     {feature.comingSoon && (
-                        <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-                            Queued
+                        <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[9px] font-bold tracking-widest"
+                            style={{ color: 'rgba(166,200,255,0.4)' }}>
+                            SOON
                         </span>
                     )}
                 </div>
-                <p className="mt-1.5 text-[13.5px] leading-relaxed text-slate-500 transition-colors duration-200 group-hover:text-slate-400">
+                <p className="mt-0.5 text-xs leading-relaxed truncate transition-colors duration-200"
+                    style={{ color: hovered ? 'rgba(199,214,255,0.75)' : 'rgba(199,214,255,0.45)' }}>
                     {feature.description}
                 </p>
             </div>
 
-            {!feature.comingSoon && (
-                <ArrowUpRight className="mt-1 h-4 w-4 flex-shrink-0 text-white/20 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-white" />
-            )}
+            {/* Right side: artifact + status + arrow */}
+            <div className="relative z-10 flex shrink-0 items-center gap-4">
+                <div className="hidden sm:flex flex-col items-end gap-1">
+                    <span className="font-mono text-[10px] uppercase tracking-widest"
+                        style={{ color: 'rgba(166,200,255,0.28)' }}>
+                        {feature.artifact}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                        <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{
+                                background: feature.comingSoon ? 'rgba(255,255,255,0.15)' : feature.color,
+                                boxShadow: feature.comingSoon ? 'none' : `0 0 5px ${feature.color}`,
+                            }}
+                        />
+                        <span className="font-mono text-[10px]"
+                            style={{ color: 'rgba(166,200,255,0.28)' }}>
+                            {feature.stats}
+                        </span>
+                    </div>
+                </div>
+
+                {!feature.comingSoon && (
+                    <div
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white/40 opacity-0 -translate-x-1 transition-all duration-250 group-hover:opacity-100 group-hover:translate-x-0 group-hover:text-white/70"
+                    >
+                        <ArrowRight size={14} />
+                    </div>
+                )}
+            </div>
         </motion.div>
     );
 }
 
 function DashboardHomePage({ user }) {
-    const firstName = user?.firstName || user?.primaryEmailAddress?.emailAddress?.split('@')[0] || 'there';
-    const activeCount = FEATURES.filter((f) => !f.comingSoon).length;
+    const firstName = user?.firstName || user?.primaryEmailAddress?.emailAddress?.split('@')[0] || 'Operator';
+
+    const handleMouseMove = (e) => {
+        const cards = document.getElementsByClassName('group');
+        for (const card of cards) {
+            const rect = card.getBoundingClientRect();
+            card.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
+            card.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
+        }
+    };
 
     return (
-        <DashboardLayout user={user}>
-            {/* blueprint grid backdrop */}
+        <DashboardLayout user={user} fullWidth>
             <div
-                aria-hidden="true"
-                className="pointer-events-none fixed inset-0 z-0 opacity-[0.06]"
-                style={{
-                    backgroundImage:
-                        'linear-gradient(rgba(94,234,212,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(94,234,212,0.5) 1px, transparent 1px)',
-                    backgroundSize: '42px 42px',
-                }}
-            />
-            <div className="pointer-events-none fixed inset-0 z-0 bg-gradient-to-b from-[#05070A] via-transparent to-[#05070A]" />
-
-            <div className="relative z-10 mx-auto max-w-2xl py-10">
-                {/* header */}
-                <motion.div
-                    initial={{ opacity: 0, y: -12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.5 }}
-                    className="mb-8"
-                >
-                    <div className="mb-5 flex items-center gap-2 font-mono text-[11px] text-emerald-300/70">
-                        <Terminal className="h-3.5 w-3.5" />
-                        <span>repo-x-ray</span>
-                        <span className="text-white/20">/</span>
-                        <span className="text-white/40">{firstName.toLowerCase()}</span>
-                        <span className="ml-1 inline-block h-3 w-[6px] animate-pulse bg-emerald-300/70 motion-reduce:animate-none" />
-                    </div>
-
-                    <h1 className="text-3xl font-bold tracking-tight text-white sm:text-[2.15rem]">
-                        Welcome back, {firstName}
-                    </h1>
-                    <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-slate-500">
-                        Point a tool at your repository and see straight through it — structure, dependencies, and
-                        quality, generated on demand.
-                    </p>
-                </motion.div>
-
-                {/* section label */}
-                <div className="mb-1 flex items-center justify-between px-1">
-                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-white/35">
-                        Scan Tools
-                    </p>
-                    <p className="font-mono text-[11px] text-white/25">{activeCount} online</p>
-                </div>
-
-                {/* tool list, styled as a directory listing */}
-                <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.015] backdrop-blur-xl">
-                    {/* scan beam sweep — signature element, ties directly to the product name */}
-                    <motion.div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 z-20 h-16 motion-reduce:hidden"
-                        style={{
-                            background:
-                                'linear-gradient(180deg, transparent 0%, rgba(94,234,212,0.16) 45%, rgba(94,234,212,0.55) 50%, rgba(94,234,212,0.16) 55%, transparent 100%)',
-                        }}
-                        initial={{ top: '-15%' }}
-                        animate={{ top: '105%' }}
-                        transition={{ duration: 1.3, delay: 0.15, ease: [0.4, 0, 0.2, 1] }}
+                className="relative min-h-screen w-full overflow-hidden"
+                style={{ background: '#020617' }}
+                onMouseMove={handleMouseMove}
+            >
+                {/* ── Lightfall background — same as Landing/Signup ── */}
+                <div className="fixed inset-0 z-0 pointer-events-none">
+                    <Lightfall
+                        colors={['#A6C8FF', '#5227FF', '#FF9FFC']}
+                        backgroundColor="#020617"
+                        speed={0.3}
+                        streakCount={3}
+                        streakWidth={1.2}
+                        streakLength={1.3}
+                        glow={1.5}
+                        density={0.5}
+                        opacity={0.55}
+                        backgroundGlow={0.4}
                     />
-                    {FEATURES.map((feature, i) => (
-                        <ToolRow key={feature.id} feature={feature} index={i} isLast={i === FEATURES.length - 1} />
-                    ))}
                 </div>
+
+                {/* Gradient overlay */}
+                <div
+                    className="pointer-events-none fixed inset-0 z-0"
+                    style={{
+                        background:
+                            'linear-gradient(180deg, rgba(2,6,23,0.15) 0%, rgba(2,6,23,0.55) 45%, rgba(2,6,23,0.92) 100%)',
+                    }}
+                />
+
+                {/* ── Content ── */}
+                <div className="relative z-10 mx-auto w-full max-w-6xl px-5 py-10 lg:px-8">
+
+                    {/* Page Header */}
+                    <header className="mb-8">
+                        <motion.p
+                            initial={{ opacity: 0, x: -8 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2"
+                            style={{ color: '#A6C8FF' }}
+                        >
+                            <Terminal size={12} />
+                            Workspace / Dashboard
+                        </motion.p>
+
+                        <motion.h1
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: 0.07 }}
+                            className="mt-2 text-3xl font-extrabold tracking-tight bg-clip-text text-transparent lg:text-4xl"
+                            style={{ backgroundImage: 'linear-gradient(to right, #ffffff, #c7d6ff, #A6C8FF)' }}
+                        >
+                            Repository X‑Ray
+                        </motion.h1>
+
+                        <motion.p
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: 0.12 }}
+                            className="mt-2 text-sm leading-relaxed"
+                            style={{ color: 'rgba(199,214,255,0.55)' }}
+                        >
+                            Select an analysis module to run a specialised scan against your repository.
+                        </motion.p>
+                    </header>
+
+                    {/* ── Hero Primary Action ── */}
+                    <motion.div
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.18 }}
+                        className="group mb-5 relative overflow-hidden rounded-2xl border border-white/10 bg-slate-950/50 backdrop-blur-xl p-6 transition-all duration-300 hover:border-white/20 hover:shadow-[0_8px_40px_rgba(82,39,255,0.18)]"
+                    >
+                        {/* Corner glow */}
+                        <div
+                            className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+                            style={{ background: 'radial-gradient(350px circle at 0% 100%, rgba(82,39,255,0.12), transparent 70%)' }}
+                        />
+
+                        {/* Decorative bg icon */}
+                        <div
+                            className="absolute -bottom-8 -right-8 transition-transform duration-700 group-hover:-rotate-12 group-hover:scale-110 pointer-events-none"
+                            style={{ color: 'rgba(82,39,255,0.07)' }}
+                        >
+                            <Cpu size={160} strokeWidth={1} />
+                        </div>
+
+                        <div className="relative z-10 flex items-center justify-between gap-4">
+                            <div className="flex items-center gap-4">
+                                <div
+                                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border"
+                                    style={{ borderColor: 'rgba(166,200,255,0.25)', background: 'rgba(166,200,255,0.08)' }}
+                                >
+                                    <FileCode2 size={22} style={{ color: '#A6C8FF' }} />
+                                </div>
+                                <div>
+                                    <p className="font-mono text-[10px] font-bold uppercase tracking-widest mb-0.5"
+                                        style={{ color: 'rgba(166,200,255,0.55)' }}>
+                                        Primary Analysis
+                                    </p>
+                                    <h2
+                                        className="text-lg font-extrabold bg-clip-text text-transparent"
+                                        style={{ backgroundImage: 'linear-gradient(to right, #ffffff, #c7d6ff, #A6C8FF)' }}
+                                    >
+                                        Project Intelligence
+                                    </h2>
+                                    <p className="mt-0.5 text-xs leading-relaxed hidden sm:block"
+                                        style={{ color: 'rgba(199,214,255,0.5)' }}>
+                                        Comprehensive AST-level audit — structural insights standard IDEs miss.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <button
+                                onClick={() => navigate('/home/overview')}
+                                className="shrink-0 group/btn flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-bold text-slate-950 shadow-[0_0_24px_rgba(82,39,255,0.28)] transition-all hover:-translate-y-0.5 hover:bg-[#A6C8FF] hover:shadow-[0_0_32px_rgba(166,200,255,0.4)] active:scale-95"
+                            >
+                                Scan
+                                <ArrowUpRight size={15} className="transition-transform duration-300 group-hover/btn:translate-x-0.5 group-hover/btn:-translate-y-0.5" />
+                            </button>
+                        </div>
+                    </motion.div>
+
+                    {/* ── Section Label ── */}
+                    <motion.p
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ delay: 0.24 }}
+                        className="mb-3 px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em]"
+                        style={{ color: 'rgba(166,200,255,0.35)' }}
+                    >
+                        Analysis Modules
+                    </motion.p>
+
+                    {/* ── Single-Column Feature List ── */}
+                    <motion.div
+                        variants={listVariants}
+                        initial="hidden"
+                        animate="show"
+                        className="flex flex-col gap-2.5"
+                    >
+                        {FEATURES.map((feature) => (
+                            <FeatureRow key={feature.id} feature={feature} />
+                        ))}
+
+                        {/* Connect Repo row */}
+                        <motion.div
+                            variants={rowVariants}
+                            className="flex cursor-pointer items-center gap-5 rounded-2xl border border-dashed border-white/10 bg-transparent px-5 py-4 transition-all duration-250 hover:border-white/20 hover:bg-slate-950/30"
+                        >
+                            <div
+                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10"
+                                style={{ background: 'rgba(166,200,255,0.05)', color: 'rgba(166,200,255,0.35)' }}
+                            >
+                                <GitBranch size={18} />
+                            </div>
+                            <div className="flex-1">
+                                <p className="text-sm font-medium" style={{ color: 'rgba(199,214,255,0.45)' }}>
+                                    Connect Repository
+                                </p>
+                                <p className="mt-0.5 text-xs" style={{ color: 'rgba(199,214,255,0.22)' }}>
+                                    Analyse another project
+                                </p>
+                            </div>
+                        </motion.div>
+                    </motion.div>
+
+                    {/* ── Status Bar ── */}
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ delay: 0.55 }}
+                        className="mt-8 flex flex-wrap items-center gap-5 border-t pt-5"
+                        style={{ borderColor: 'rgba(255,255,255,0.06)' }}
+                    >
+                        <div className="flex items-center gap-2 font-mono text-[11px]"
+                            style={{ color: 'rgba(166,200,255,0.45)' }}>
+                            <span className="relative flex h-1.5 w-1.5">
+                                <span
+                                    className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-75"
+                                    style={{ background: '#A6C8FF' }}
+                                />
+                                <span className="relative inline-flex h-1.5 w-1.5 rounded-full" style={{ background: '#A6C8FF' }} />
+                            </span>
+                            SYSTEM_READY
+                        </div>
+                        <span className="font-mono text-[11px]" style={{ color: 'rgba(166,200,255,0.25)' }}>
+                            USER: {firstName.toUpperCase()}
+                        </span>
+                        <span className="font-mono text-[11px]" style={{ color: 'rgba(166,200,255,0.25)' }}>
+                            CAPACITY: 98.2%
+                        </span>
+                    </motion.div>
+                </div>
+
+                {/* Scanning line */}
+                <motion.div
+                    aria-hidden="true"
+                    className="pointer-events-none fixed inset-x-0 z-20 h-[1px] w-full"
+                    style={{
+                        background: 'linear-gradient(90deg, transparent, #A6C8FF, #5227FF, #FF9FFC, transparent)',
+                        boxShadow: '0 0 12px rgba(166,200,255,0.4)',
+                    }}
+                    initial={{ top: '-2%' }}
+                    animate={{ top: '102%' }}
+                    transition={{ duration: 5, repeat: Infinity, ease: 'linear', repeatDelay: 3 }}
+                />
             </div>
         </DashboardLayout>
     );
