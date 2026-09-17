@@ -3,6 +3,7 @@ import fs from 'fs-extra';
 import { cloneRepo } from '../services/cloneRepo.js';
 import { parseTechStack } from '../services/techStackParser.js';
 import { askGemini } from '../services/gemini.js';
+import RepoOverview from '../models/RepoOverview.js';
 
 const IGNORED_DIRS = new Set([
     'node_modules', '.git', 'dist', 'build', '.next', 'coverage', '__pycache__', '.venv', 'vendor'
@@ -214,6 +215,86 @@ async function readReadme(tempPath) {
     return null;
 }
 
+// ── JSON Extractor Helper ───────────────────────────────────────────────────
+
+function extractJson(text) {
+    if (!text) return null;
+    try {
+        return JSON.parse(text);
+    } catch {
+        const match = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+        if (match && match[1]) {
+            try {
+                return JSON.parse(match[1]);
+            } catch {
+                /* continue */
+            }
+        }
+        const firstBrace = text.indexOf('{');
+        const lastBrace = text.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+            try {
+                return JSON.parse(text.substring(firstBrace, lastBrace + 1));
+            } catch {
+                /* fallback */
+            }
+        }
+    }
+    return null;
+}
+
+// ── File Tree Generator ─────────────────────────────────────────────────────
+
+async function getFileTree(dirPath, rootPath = dirPath) {
+    async function walk(dir) {
+        let entries;
+        try {
+            entries = await fs.readdir(dir, { withFileTypes: true });
+        } catch {
+            return [];
+        }
+
+        entries.sort((a, b) => {
+            if (a.isDirectory() && !b.isDirectory()) return -1;
+            if (!a.isDirectory() && b.isDirectory()) return 1;
+            return a.name.localeCompare(b.name);
+        });
+
+        const nodes = [];
+        for (const entry of entries) {
+            if (IGNORED_DIRS.has(entry.name)) continue;
+            const fullPath = path.join(dir, entry.name);
+            const relativePath = path.relative(rootPath, fullPath).replace(/\\/g, '/');
+
+            if (entry.isDirectory()) {
+                const children = await walk(fullPath);
+                nodes.push({
+                    name: entry.name,
+                    path: relativePath,
+                    type: 'directory',
+                    children
+                });
+            } else {
+                let size = 0;
+                try {
+                    const stat = await fs.stat(fullPath);
+                    size = stat.size;
+                } catch { /* ignore */ }
+
+                nodes.push({
+                    name: entry.name,
+                    path: relativePath,
+                    type: 'file',
+                    size,
+                    extension: path.extname(entry.name).toLowerCase()
+                });
+            }
+        }
+        return nodes;
+    }
+    return await walk(dirPath);
+}
+
 // ── Combined AI Analysis (single Gemini call) ──────────────────────────────
 
 /**
@@ -281,18 +362,57 @@ Respond with raw JSON only.`;
     }
 }
 
+// ── URL Normalizer ──────────────────────────────────────────────────────────
+
+function normalizeRepoUrl(url) {
+    if (!url) return '';
+    return url.trim().replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
+}
+
 // ── Controller ────────────────────────────────────────────────────────────────
 
 export async function getRepoOverview(req, res, next) {
     let tempPath = null;
     try {
-        const { repoUrl } = req.body;
+        const { repoUrl, forceReanalyze } = req.body;
+        const userId = req.auth?.userId;
 
         if (!repoUrl) {
             return res.status(400).json({ success: false, error: 'repoUrl is required.' });
         }
         if (!isValidGitHubUrl(repoUrl)) {
             return res.status(400).json({ success: false, error: 'Invalid GitHub repository URL.' });
+        }
+
+        const normalizedUrl = normalizeRepoUrl(repoUrl);
+
+        // Check DB for existing analysis if not forced
+        if (userId && !forceReanalyze) {
+            try {
+                const cached = await RepoOverview.findOne({ userId, repoUrl: normalizedUrl });
+                if (cached) {
+                    return res.json({
+                        success: true,
+                        fromCache: true,
+                        repoName: cached.repoName,
+                        repoUrl: cached.repoUrl,
+                        githubMeta: cached.githubMeta,
+                        techStack: cached.techStack,
+                        languageStats: cached.languageStats,
+                        totalFiles: cached.totalFiles,
+                        fileTree: cached.fileTree,
+                        contributors: cached.contributors,
+                        commitCount: cached.commitCount,
+                        releases: cached.releases,
+                        readme: cached.readme,
+                        aiSummary: cached.aiSummary,
+                        codeInsights: cached.codeInsights,
+                        analyzedAt: cached.analyzedAt,
+                    });
+                }
+            } catch (dbErr) {
+                console.warn('[getRepoOverview] DB cache lookup failed:', dbErr.message);
+            }
         }
 
         // Extract owner and repo name from URL
@@ -312,12 +432,13 @@ export async function getRepoOverview(req, res, next) {
         const { repoName } = cloneResult;
         const defaultBranch = githubMeta?.defaultBranch || 'main';
 
-        // File analysis + GitHub extras in parallel
-        const [techStack, languageStats, totalFiles, readme, contributors, commitCount, releases] =
+        // File analysis + GitHub extras + full file tree in parallel
+        const [techStack, languageStats, totalFiles, fileTree, readme, contributors, commitCount, releases] =
             await Promise.all([
                 parseTechStack(tempPath),
                 getLanguageStats(tempPath),
                 countFiles(tempPath),
+                getFileTree(tempPath),
                 readReadme(tempPath),
                 getContributors(owner, repoSlug),
                 getCommitCount(owner, repoSlug, defaultBranch),
@@ -338,23 +459,63 @@ export async function getRepoOverview(req, res, next) {
         fs.remove(tempPath).catch(() => {});
         tempPath = null;
 
-        return res.json({
-            success: true,
+        const overviewData = {
             repoName,
-            repoUrl,
+            repoUrl: normalizedUrl,
             githubMeta,
             techStack,
             languageStats,
             totalFiles,
+            fileTree,
             contributors,
             commitCount,
             releases,
             readme,
             aiSummary,
             codeInsights,
+            analyzedAt: new Date(),
+        };
+
+        // Save / Update in MongoDB for this user
+        if (userId) {
+            try {
+                await RepoOverview.findOneAndUpdate(
+                    { userId, repoUrl: normalizedUrl },
+                    { ...overviewData, userId },
+                    { upsert: true, new: true }
+                );
+            } catch (dbSaveErr) {
+                console.error('[getRepoOverview] Failed to save DB record:', dbSaveErr.message);
+            }
+        }
+
+        return res.json({
+            success: true,
+            fromCache: false,
+            ...overviewData,
         });
     } catch (error) {
         if (tempPath) fs.remove(tempPath).catch(() => {});
+        next(error);
+    }
+}
+
+export async function getRepoHistory(req, res, next) {
+    try {
+        const userId = req.auth?.userId;
+        if (!userId) {
+            return res.status(401).json({ success: false, error: 'Authentication required.' });
+        }
+
+        const history = await RepoOverview.find({ userId })
+            .sort({ updatedAt: -1 })
+            .select('repoName repoUrl githubMeta techStack totalFiles analyzedAt updatedAt');
+
+        return res.json({
+            success: true,
+            history
+        });
+    } catch (error) {
         next(error);
     }
 }

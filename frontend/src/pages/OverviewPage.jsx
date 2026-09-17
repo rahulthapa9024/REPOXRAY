@@ -7,6 +7,8 @@ import {
     Users, Zap, BookOpen, Target, X,
     Eye, GitCommit, Tag, Cpu, BarChart2, CheckCircle2,
     Code2, Lightbulb, ExternalLink, ScrollText, Maximize2,
+    ChevronRight, ChevronDown, Folder, FolderOpen, FolderTree, Copy, Check,
+    History, RefreshCw, Clock,
 } from 'lucide-react';
 import DashboardLayout from '../components/DashboardLayout';
 import ReactMarkdown from 'react-markdown';
@@ -99,7 +101,7 @@ function LanguageBar({ stats }) {
 /* ─── AISummaryCard ─── */
 function AISummaryCard({ ai }) {
     return (
-        <SectionCard title="AI Summary" icon={Sparkles} accentColor="#FF9FFC">
+        <SectionCard title="AI Repository Summary" icon={Sparkles} accentColor="#FF9FFC" badge="Gemini AI via README.md">
             <div className="space-y-5">
                 {ai.summary && (
                     <div>
@@ -111,7 +113,7 @@ function AISummaryCard({ ai }) {
                     <div className="flex items-start gap-3 rounded-xl border border-white/8 bg-white/5 p-3">
                         <Target className="mt-0.5 h-4 w-4 shrink-0 text-[#FF9FFC]" />
                         <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-0.5">Problem it solves</p>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-0.5">Problem Solved</p>
                             <p className="text-sm text-slate-300">{ai.purpose}</p>
                         </div>
                     </div>
@@ -330,186 +332,314 @@ function ReleasesCard({ releases }) {
     );
 }
 
-/* ─── ReadmeModal ─── */
-function ReadmeModal({ readme, repoName, repoUrl, onClose }) {
-    // Lock body scroll while modal is open
-    useEffect(() => {
-        document.body.style.overflow = 'hidden';
-        return () => { document.body.style.overflow = ''; };
-    }, []);
+/* ─── FileTreeCard Components ─── */
 
-    // Close on Escape
-    useEffect(() => {
-        const handler = (e) => { if (e.key === 'Escape') onClose(); };
-        window.addEventListener('keydown', handler);
-        return () => window.removeEventListener('keydown', handler);
-    }, [onClose]);
+function getFileIcon(extension, name) {
+    const ext = extension?.toLowerCase() || '';
+    if (['.js', '.jsx', '.ts', '.tsx', '.py', '.java', '.go', '.rs', '.c', '.cpp', '.html', '.css', '.scss', '.vue', '.svelte'].includes(ext)) {
+        return Code2;
+    }
+    if (['.json', '.yaml', '.yml', '.toml', '.xml'].includes(ext)) {
+        return FileCode;
+    }
+    if (['.md', '.txt', '.rst', '.doc'].includes(ext) || name.toLowerCase().startsWith('readme')) {
+        return ScrollText;
+    }
+    return FileCode;
+}
 
-    const wordCount = readme.trim().split(/\s+/).length;
-    const readMin  = Math.max(1, Math.round(wordCount / 200));
-    const rawUrl   = repoUrl
+function TreeNode({ node, level = 0, filterQuery = '', forceExpand = null }) {
+    const [isOpen, setIsOpen] = useState(level < 1);
+
+    useEffect(() => {
+        if (forceExpand !== null) {
+            setIsOpen(forceExpand);
+        }
+    }, [forceExpand]);
+
+    useEffect(() => {
+        if (filterQuery) {
+            setIsOpen(true);
+        }
+    }, [filterQuery]);
+
+    if (node.type === 'directory') {
+        const hasMatchingChild = (n, q) => {
+            if (!q) return true;
+            const matchName = n.name.toLowerCase().includes(q.toLowerCase());
+            if (matchName) return true;
+            if (n.type === 'directory' && n.children) {
+                return n.children.some(child => hasMatchingChild(child, q));
+            }
+            return false;
+        };
+
+        if (filterQuery && !hasMatchingChild(node, filterQuery)) {
+            return null;
+        }
+
+        const childCount = node.children?.length || 0;
+
+        return (
+            <div className="select-none">
+                <div
+                    onClick={() => setIsOpen(!isOpen)}
+                    className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-slate-300 transition-colors hover:bg-white/5 cursor-pointer group"
+                    style={{ paddingLeft: `${level * 16 + 8}px` }}
+                >
+                    <span className="text-slate-500 group-hover:text-slate-300">
+                        {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    </span>
+                    {isOpen ? (
+                        <FolderOpen className="h-4 w-4 text-[#A6C8FF]" />
+                    ) : (
+                        <Folder className="h-4 w-4 text-[#A6C8FF]/70" />
+                    )}
+                    <span className="font-medium text-white group-hover:text-[#A6C8FF] transition-colors">{node.name}</span>
+                    <span className="ml-auto rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-500 font-mono">
+                        {childCount} {childCount === 1 ? 'item' : 'items'}
+                    </span>
+                </div>
+                {isOpen && node.children && (
+                    <div className="relative border-l border-white/5 ml-4 pl-1">
+                        {node.children.map((child, idx) => (
+                            <TreeNode
+                                key={child.path || idx}
+                                node={child}
+                                level={level + 1}
+                                filterQuery={filterQuery}
+                                forceExpand={forceExpand}
+                            />
+                        ))}
+                    </div>
+                )}
+            </div>
+        );
+    }
+
+    if (filterQuery && !node.name.toLowerCase().includes(filterQuery.toLowerCase())) {
+        return null;
+    }
+
+    const IconComponent = getFileIcon(node.extension, node.name);
+
+    return (
+        <div
+            className="flex items-center justify-between rounded-lg px-2 py-1.5 text-xs text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-200 group"
+            style={{ paddingLeft: `${level * 16 + 24}px` }}
+        >
+            <div className="flex items-center gap-2 min-w-0">
+                <IconComponent className="h-3.5 w-3.5 text-slate-500 group-hover:text-[#818cf8] shrink-0" />
+                <span className="font-mono text-xs truncate group-hover:text-white transition-colors">{node.name}</span>
+            </div>
+            {node.size > 0 && (
+                <span className="font-mono text-[10px] text-slate-600 group-hover:text-slate-400 shrink-0 ml-2">
+                    {formatSize(Math.round(node.size / 1024))}
+                </span>
+            )}
+        </div>
+    );
+}
+
+function FileTreeCard({ fileTree, totalFiles }) {
+    const [filterQuery, setFilterQuery] = useState('');
+    const [forceExpand, setForceExpand] = useState(null);
+
+    return (
+        <SectionCard title="Repository File Structure" icon={FolderTree} accentColor="#5227FF" badge={`${totalFiles || 0} total files`}>
+            <div className="space-y-4">
+                {/* Search & Actions */}
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="relative flex-1">
+                        <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                        <input
+                            type="text"
+                            value={filterQuery}
+                            onChange={(e) => setFilterQuery(e.target.value)}
+                            placeholder="Filter files or folders..."
+                            className="w-full rounded-xl border border-white/8 bg-white/5 py-1.5 pl-9 pr-8 text-xs text-white placeholder:text-slate-500 focus:border-[#5227FF]/50 focus:outline-none focus:ring-1 focus:ring-[#5227FF]/30 transition-all"
+                        />
+                        {filterQuery && (
+                            <button
+                                onClick={() => setFilterQuery('')}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                            >
+                                <X className="h-3 w-3" />
+                            </button>
+                        )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => setForceExpand(true)}
+                            className="rounded-lg border border-white/8 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
+                        >
+                            Expand All
+                        </button>
+                        <button
+                            onClick={() => setForceExpand(false)}
+                            className="rounded-lg border border-white/8 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
+                        >
+                            Collapse All
+                        </button>
+                    </div>
+                </div>
+
+                {/* Tree Box */}
+                <div className="max-h-[420px] overflow-y-auto rounded-xl border border-white/8 bg-[#090c12] p-3 space-y-0.5 custom-scrollbar">
+                    {fileTree && fileTree.length > 0 ? (
+                        fileTree.map((node, i) => (
+                            <TreeNode
+                                key={node.path || i}
+                                node={node}
+                                level={0}
+                                filterQuery={filterQuery}
+                                forceExpand={forceExpand}
+                            />
+                        ))
+                    ) : (
+                        <div className="p-6 text-center text-xs text-slate-500">
+                            No file tree data available.
+                        </div>
+                    )}
+                </div>
+            </div>
+        </SectionCard>
+    );
+}
+
+/* ─── ReadmeCard (Inline Dropdown) ─── */
+function ReadmeCard({ readme, repoName, repoUrl }) {
+    const [isExpanded, setIsExpanded] = useState(false);
+    const [copied, setCopied] = useState(false);
+
+    const handleCopy = (e) => {
+        e.stopPropagation();
+        navigator.clipboard.writeText(readme);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+    };
+
+    const wordCount = readme ? readme.trim().split(/\s+/).length : 0;
+    const readMin = Math.max(1, Math.round(wordCount / 200));
+    const rawUrl = repoUrl
         ? repoUrl.replace('github.com', 'raw.githubusercontent.com') + '/HEAD/README.md'
         : null;
 
     return (
-        <AnimatePresence>
-            <motion.div
-                key="readme-backdrop"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={onClose}
-                className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 backdrop-blur-md p-4 sm:p-8 overflow-y-auto"
+        <div className="rounded-2xl border border-white/8 bg-slate-950/60 backdrop-blur-xl overflow-hidden transition-all">
+            {/* ── Dropdown Header ── */}
+            <div
+                onClick={() => setIsExpanded(!isExpanded)}
+                className="flex items-center justify-between gap-3 border-b border-white/8 bg-white/5 px-5 py-4 cursor-pointer select-none hover:bg-white/8 transition-colors group"
             >
-                <motion.div
-                    key="readme-panel"
-                    initial={{ opacity: 0, y: 24, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 16, scale: 0.97 }}
-                    transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-                    onClick={e => e.stopPropagation()}
-                    className="relative w-full max-w-4xl rounded-2xl border border-white/10 bg-[#0a0d14] shadow-2xl overflow-hidden"
-                >
-                    {/* ── Sticky header ── */}
-                    <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-white/8 bg-[#0a0d14]/95 backdrop-blur-xl px-6 py-4">
-                        <div className="flex items-center gap-3 min-w-0">
-                            <div className="grid h-8 w-8 place-items-center rounded-lg border border-[#818cf8]/30 bg-[#818cf8]/10 flex-shrink-0">
-                                <BookOpen className="h-4 w-4 text-[#818cf8]" />
-                            </div>
-                            <div className="min-w-0">
-                                <p className="text-sm font-semibold text-white truncate">
-                                    {repoName ? `${repoName} / ` : ''}<span className="text-[#818cf8]">README.md</span>
-                                </p>
-                                <p className="text-[10px] text-slate-500">{wordCount.toLocaleString()} words &middot; ~{readMin} min read</p>
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-2 flex-shrink-0">
-                            {rawUrl && (
-                                <a
-                                    href={rawUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-400 transition-all hover:bg-white/10 hover:text-white"
-                                >
-                                    <ScrollText className="h-3.5 w-3.5" />
-                                    Raw
-                                </a>
-                            )}
-                            {repoUrl && (
-                                <a
-                                    href={`${repoUrl}#readme`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-400 transition-all hover:bg-white/10 hover:text-white"
-                                >
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                    GitHub
-                                </a>
-                            )}
-                            <button
-                                onClick={onClose}
-                                className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-400 transition-all hover:bg-white/10 hover:text-white"
-                                aria-label="Close README"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
+                <div className="flex items-center gap-3 min-w-0">
+                    <div
+                        className="grid h-7 w-7 place-items-center rounded-lg bg-white/5 border border-white/10 shrink-0"
+                        style={{ boxShadow: '0 0 12px rgba(129, 140, 248, 0.22)' }}
+                    >
+                        <BookOpen className="h-4 w-4 text-[#818cf8]" />
                     </div>
-
-                    {/* ── Scrollable body ── */}
-                    <div className="px-6 py-8 sm:px-10 sm:py-10 max-h-[80vh] overflow-y-auto">
-                        <div className="prose prose-invert prose-sm sm:prose-base max-w-none
-                            prose-headings:scroll-mt-6
-                            prose-h1:text-2xl prose-h1:font-bold prose-h1:text-white prose-h1:border-b prose-h1:border-white/10 prose-h1:pb-3
-                            prose-h2:text-xl prose-h2:font-semibold prose-h2:text-white prose-h2:border-b prose-h2:border-white/8 prose-h2:pb-2 prose-h2:mt-8
-                            prose-h3:text-base prose-h3:font-semibold prose-h3:text-slate-200 prose-h3:mt-6
-                            prose-h4:text-sm prose-h4:font-semibold prose-h4:text-slate-300
-                            prose-p:text-slate-300 prose-p:leading-7
-                            prose-a:text-[#818cf8] prose-a:font-medium prose-a:no-underline hover:prose-a:underline
-                            prose-strong:text-white prose-strong:font-semibold
-                            prose-em:text-slate-300
-                            prose-ul:text-slate-300 prose-ol:text-slate-300
-                            prose-li:text-slate-300 prose-li:my-1
-                            prose-code:text-[#A6C8FF] prose-code:bg-[#A6C8FF]/8 prose-code:border prose-code:border-[#A6C8FF]/15 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-[0.8em] prose-code:font-mono
-                            prose-pre:bg-[#090c12] prose-pre:border prose-pre:border-white/10 prose-pre:rounded-xl prose-pre:shadow-lg
-                            prose-blockquote:border-l-[3px] prose-blockquote:border-[#818cf8] prose-blockquote:bg-[#818cf8]/5 prose-blockquote:rounded-r-lg prose-blockquote:px-4 prose-blockquote:py-2 prose-blockquote:text-slate-400 prose-blockquote:not-italic
-                            prose-table:border-collapse prose-table:w-full
-                            prose-th:border prose-th:border-white/10 prose-th:bg-white/5 prose-th:px-4 prose-th:py-2 prose-th:text-left prose-th:text-slate-200
-                            prose-td:border prose-td:border-white/8 prose-td:px-4 prose-td:py-2 prose-td:text-slate-300
-                            prose-hr:border-white/10 prose-hr:my-8
-                            prose-img:rounded-xl prose-img:border prose-img:border-white/10"
-                        >
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{readme}</ReactMarkdown>
-                        </div>
+                    <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-white">README.md</span>
+                        <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                            {wordCount.toLocaleString()} words &middot; ~{readMin} min read
+                        </span>
                     </div>
-
-                    {/* ── Footer ── */}
-                    <div className="flex items-center justify-between border-t border-white/8 bg-white/[0.02] px-6 py-3">
-                        <p className="text-xs text-slate-600">Press <kbd className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] font-mono">Esc</kbd> to close</p>
-                        <button
-                            onClick={onClose}
-                            className="text-xs font-medium text-slate-500 hover:text-slate-300 transition-colors"
-                        >
-                            Close
-                        </button>
-                    </div>
-                </motion.div>
-            </motion.div>
-        </AnimatePresence>
-    );
-}
-
-/* ─── ReadmeCard (trigger only — opens modal) ─── */
-function ReadmeCard({ readme, repoName, repoUrl }) {
-    const [open, setOpen] = useState(false);
-    // Show first ~6 lines as preview
-    const previewLines = readme.split('\n').slice(0, 8).join('\n');
-
-    return (
-        <>
-            <SectionCard title="README.md" icon={BookOpen} accentColor="#818cf8">
-                {/* Preview */}
-                <div className="relative overflow-hidden rounded-xl border border-white/8 bg-white/3 px-4 py-4" style={{ maxHeight: '160px' }}>
-                    <div className="prose prose-invert prose-sm max-w-none pointer-events-none select-none
-                        prose-headings:text-white prose-headings:font-semibold
-                        prose-p:text-slate-400 prose-p:leading-relaxed prose-p:text-sm
-                        prose-a:text-[#818cf8] prose-code:text-[#A6C8FF] prose-code:text-xs
-                        prose-strong:text-slate-200 prose-li:text-slate-400 prose-li:text-sm">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{previewLines}</ReactMarkdown>
-                    </div>
-                    {/* Gradient fade */}
-                    <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-[#090c12] to-transparent" />
                 </div>
 
-                {/* Open button */}
-                <button
-                    onClick={() => setOpen(true)}
-                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-[#818cf8]/30 bg-[#818cf8]/10 py-2.5 text-sm font-semibold text-[#818cf8] transition-all hover:bg-[#818cf8]/20 hover:border-[#818cf8]/50 active:scale-[0.98]"
-                >
-                    <Maximize2 className="h-4 w-4" />
-                    Read Full README
-                </button>
-            </SectionCard>
+                <div className="flex items-center gap-2 shrink-0">
+                    <button
+                        onClick={handleCopy}
+                        className="hidden sm:flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
+                        title="Copy raw README"
+                    >
+                        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copied ? 'Copied' : 'Copy'}
+                    </button>
 
-            {/* Modal portal */}
-            {open && (
-                <ReadmeModal
-                    readme={readme}
-                    repoName={repoName}
-                    repoUrl={repoUrl}
-                    onClose={() => setOpen(false)}
-                />
-            )}
-        </>
+                    {rawUrl && (
+                        <a
+                            href={rawUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="hidden sm:flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
+                        >
+                            <ScrollText className="h-3.5 w-3.5" />
+                            Raw
+                        </a>
+                    )}
+
+                    <div className="flex items-center gap-1 rounded-lg border border-[#818cf8]/30 bg-[#818cf8]/10 px-2.5 py-1 text-xs font-semibold text-[#818cf8] group-hover:bg-[#818cf8]/20 transition-all">
+                        <span>{isExpanded ? 'Collapse' : 'Expand'}</span>
+                        {isExpanded ? <ChevronDown className="h-4 w-4 rotate-180 transition-transform" /> : <ChevronDown className="h-4 w-4 transition-transform" />}
+                    </div>
+                </div>
+            </div>
+
+            {/* ── Dropdown Body ── */}
+            <AnimatePresence initial={false}>
+                {isExpanded ? (
+                    <motion.div
+                        key="readme-expanded"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.3, ease: 'easeInOut' }}
+                        className="overflow-hidden"
+                    >
+                        <div className="p-6 sm:p-8 bg-[#090c12]/80 border-t border-white/5 max-h-[650px] overflow-y-auto custom-scrollbar">
+                            <div className="prose prose-invert prose-sm sm:prose-base max-w-none
+                                prose-headings:scroll-mt-6
+                                prose-h1:text-2xl prose-h1:font-bold prose-h1:text-white prose-h1:border-b prose-h1:border-white/10 prose-h1:pb-3
+                                prose-h2:text-xl prose-h2:font-semibold prose-h2:text-white prose-h2:border-b prose-h2:border-white/8 prose-h2:pb-2 prose-h2:mt-8
+                                prose-h3:text-base prose-h3:font-semibold prose-h3:text-slate-200 prose-h3:mt-6
+                                prose-h4:text-sm prose-h4:font-semibold prose-h4:text-slate-300
+                                prose-p:text-slate-300 prose-p:leading-7
+                                prose-a:text-[#818cf8] prose-a:font-medium prose-a:no-underline hover:prose-a:underline
+                                prose-strong:text-white prose-strong:font-semibold
+                                prose-em:text-slate-300
+                                prose-ul:text-slate-300 prose-ol:text-slate-300
+                                prose-li:text-slate-300 prose-li:my-1
+                                prose-code:text-[#A6C8FF] prose-code:bg-[#A6C8FF]/8 prose-code:border prose-code:border-[#A6C8FF]/15 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-[0.8em] prose-code:font-mono
+                                prose-pre:bg-[#090c12] prose-pre:border prose-pre:border-white/10 prose-pre:rounded-xl prose-pre:shadow-lg
+                                prose-blockquote:border-l-[3px] prose-blockquote:border-[#818cf8] prose-blockquote:bg-[#818cf8]/5 prose-blockquote:rounded-r-lg prose-blockquote:px-4 prose-blockquote:py-2 prose-blockquote:text-slate-400 prose-blockquote:not-italic
+                                prose-table:border-collapse prose-table:w-full
+                                prose-th:border prose-th:border-white/10 prose-th:bg-white/5 prose-th:px-4 prose-th:py-2 prose-th:text-left prose-th:text-slate-200
+                                prose-td:border prose-td:border-white/8 prose-td:px-4 prose-td:py-2 prose-td:text-slate-300
+                                prose-hr:border-white/10 prose-hr:my-8
+                                prose-img:rounded-xl prose-img:border prose-img:border-white/10"
+                            >
+                                <ReactMarkdown remarkPlugins={[remarkGfm]}>{readme}</ReactMarkdown>
+                            </div>
+                        </div>
+                    </motion.div>
+                ) : (
+                    <div
+                        onClick={() => setIsExpanded(true)}
+                        className="p-5 cursor-pointer hover:bg-white/3 transition-colors flex items-center justify-between"
+                    >
+                        <div className="relative max-h-20 overflow-hidden text-xs text-slate-400 leading-relaxed max-w-3xl pointer-events-none select-none">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{readme.split('\n').slice(0, 4).join('\n')}</ReactMarkdown>
+                            <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-slate-950/80 to-transparent" />
+                        </div>
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#818cf8] shrink-0 ml-4">
+                            <span>Click to expand drop-down</span>
+                            <ChevronDown className="h-4 w-4" />
+                        </div>
+                    </div>
+                )}
+            </AnimatePresence>
+        </div>
     );
 }
 
 /* ─── ResultsView ─── */
-function ResultsView({ data }) {
+function ResultsView({ data, onReanalyze }) {
     const {
         repoName, repoUrl, githubMeta, techStack, languageStats,
-        totalFiles, aiSummary, codeInsights, contributors, commitCount,
-        releases, readme,
+        totalFiles, fileTree, aiSummary, codeInsights, contributors, commitCount,
+        releases, readme, fromCache, analyzedAt,
     } = data;
 
     return (
@@ -519,6 +649,31 @@ function ResultsView({ data }) {
             transition={{ duration: 0.45, ease: 'easeOut' }}
             className="space-y-5"
         >
+            {/* ── Cache Notification Banner ── */}
+            {fromCache && (
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 backdrop-blur-xl">
+                    <div className="flex items-center gap-3">
+                        <div className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-500/20 border border-emerald-500/30 shrink-0">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                        </div>
+                        <div>
+                            <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">Already Analyzed Repository</p>
+                            <p className="text-xs text-slate-300 mt-0.5">
+                                Loaded instantly from database cache {analyzedAt ? `(Saved on ${formatDate(analyzedAt)})` : ''}.
+                            </p>
+                        </div>
+                    </div>
+                    {onReanalyze && (
+                        <button
+                            onClick={() => onReanalyze(repoUrl)}
+                            className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/20 px-4 py-2 text-xs font-semibold text-emerald-200 transition-all hover:bg-emerald-500/30 active:scale-[0.98] shrink-0"
+                        >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            Re-analyze Fresh
+                        </button>
+                    )}
+                </div>
+            )}
             {/* ── Repo Header ── */}
             <div className="rounded-2xl border border-white/8 bg-slate-950/60 backdrop-blur-xl p-6">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -627,6 +782,11 @@ function ResultsView({ data }) {
                 )}
             </div>
 
+            {/* ── Full Repository File Structure Tree ── */}
+            {fileTree && fileTree.length > 0 && (
+                <FileTreeCard fileTree={fileTree} totalFiles={totalFiles} />
+            )}
+
             {/* ── Contributors + Releases ── */}
             <div className="grid gap-5 lg:grid-cols-2">
                 {contributors?.filter(c => c.type !== 'Bot').length > 0 && (
@@ -696,6 +856,70 @@ function LoadingView() {
     );
 }
 
+/* ─── HistorySection ─── */
+function HistorySection({ history, onSelectRepo }) {
+    if (!history || history.length === 0) return null;
+
+    return (
+        <div className="w-full max-w-4xl space-y-3 text-left mt-6">
+            <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-[#A6C8FF]" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">Recently Analyzed Repositories</span>
+                <span className="rounded-full bg-white/8 px-2 py-0.5 text-[10px] text-slate-400 font-mono">
+                    {history.length}
+                </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {history.map((item) => (
+                    <motion.div
+                        key={item._id || item.repoUrl}
+                        whileHover={{ scale: 1.01 }}
+                        whileTap={{ scale: 0.99 }}
+                        onClick={() => onSelectRepo(item.repoUrl)}
+                        className="flex items-center gap-3 rounded-xl border border-white/8 bg-white/3 p-3 transition-all hover:bg-white/8 hover:border-white/15 cursor-pointer group"
+                    >
+                        {item.githubMeta?.ownerAvatar ? (
+                            <img
+                                src={item.githubMeta.ownerAvatar}
+                                alt={item.repoName}
+                                className="h-9 w-9 rounded-xl border border-white/10 object-cover shrink-0"
+                            />
+                        ) : (
+                            <div className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/5 shrink-0">
+                                <GitBranch className="h-4 w-4 text-[#A6C8FF]" />
+                            </div>
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                                <p className="text-xs font-semibold text-white group-hover:text-[#A6C8FF] transition-colors truncate">
+                                    {item.repoName}
+                                </p>
+                                {item.githubMeta?.stars != null && (
+                                    <span className="flex items-center gap-1 text-[10px] text-amber-400 font-mono shrink-0">
+                                        <Star className="h-3 w-3 fill-amber-400/20" />
+                                        {formatNum(item.githubMeta.stars)}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="flex items-center justify-between gap-2 mt-1">
+                                <p className="text-[10px] text-slate-500 truncate">
+                                    {item.techStack?.slice(0, 3).join(', ') || 'Analyzed'}
+                                </p>
+                                <span className="text-[10px] text-slate-500 font-mono shrink-0">
+                                    {formatDate(item.analyzedAt || item.updatedAt)}
+                                </span>
+                            </div>
+                        </div>
+                        <ArrowUpRight className="h-3.5 w-3.5 text-slate-600 group-hover:text-slate-300 transition-colors shrink-0" />
+                    </motion.div>
+                ))}
+            </div>
+        </div>
+    );
+}
+
 /* ─── Main Page ─── */
 export default function OverviewPage({ user }) {
     const { getToken } = useAuth();
@@ -703,13 +927,37 @@ export default function OverviewPage({ user }) {
     const [status, setStatus] = useState('idle'); // idle | loading | done | error
     const [result, setResult] = useState(null);
     const [errorMsg, setErrorMsg] = useState('');
+    const [history, setHistory] = useState([]);
     const inputRef = useRef(null);
 
-    async function handleAnalyze(e) {
-        e.preventDefault();
-        const trimmed = url.trim();
+    const fetchHistory = async () => {
+        try {
+            const token = await getToken();
+            const res = await fetch(`${API_URL}/api/overview/history`, {
+                headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {})
+                }
+            });
+            const data = await res.json();
+            if (res.ok && data.success && Array.isArray(data.history)) {
+                setHistory(data.history);
+            }
+        } catch {
+            /* ignore history fetch error */
+        }
+    };
+
+    useEffect(() => {
+        fetchHistory();
+    }, []);
+
+    async function handleAnalyze(e, force = false, targetUrl = null) {
+        if (e && e.preventDefault) e.preventDefault();
+        const repoToAnalyze = targetUrl || url;
+        const trimmed = repoToAnalyze.trim();
         if (!trimmed) return;
 
+        setUrl(trimmed);
         setStatus('loading');
         setResult(null);
         setErrorMsg('');
@@ -722,7 +970,7 @@ export default function OverviewPage({ user }) {
                     'Content-Type': 'application/json',
                     ...(token ? { Authorization: `Bearer ${token}` } : {})
                 },
-                body: JSON.stringify({ repoUrl: trimmed })
+                body: JSON.stringify({ repoUrl: trimmed, forceReanalyze: force })
             });
 
             const data = await res.json();
@@ -733,6 +981,7 @@ export default function OverviewPage({ user }) {
 
             setResult(data);
             setStatus('done');
+            fetchHistory();
         } catch (err) {
             setErrorMsg(err.message || 'Something went wrong.');
             setStatus('error');
@@ -839,7 +1088,7 @@ export default function OverviewPage({ user }) {
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
-                            className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-white/10 py-16 text-center"
+                            className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-white/10 py-12 text-center"
                         >
                             <div className="grid h-14 w-14 place-items-center rounded-2xl border border-white/10 bg-white/5">
                                 <ScanLine className="h-7 w-7 text-[#A6C8FF]" />
@@ -871,19 +1120,29 @@ export default function OverviewPage({ user }) {
                                 {EXAMPLES.map(eg => (
                                     <button
                                         key={eg}
-                                        onClick={() => setUrl(eg)}
+                                        onClick={() => handleAnalyze(null, false, eg)}
                                         className="rounded-lg border border-white/8 bg-white/5 px-3 py-1.5 font-mono text-[10px] text-slate-400 transition-colors hover:bg-white/8 hover:text-white"
                                     >
                                         {eg.replace('https://github.com/', '')}
                                     </button>
                                 ))}
                             </div>
+
+                            {/* Recently Analyzed Repositories List */}
+                            <HistorySection
+                                history={history}
+                                onSelectRepo={(repoUrl) => handleAnalyze(null, false, repoUrl)}
+                            />
                         </motion.div>
                     )}
 
                     {/* Results */}
                     {status === 'done' && result && (
-                        <ResultsView key="results" data={result} />
+                        <ResultsView
+                            key="results"
+                            data={result}
+                            onReanalyze={(repoUrl) => handleAnalyze(null, true, repoUrl)}
+                        />
                     )}
                 </AnimatePresence>
             </div>
