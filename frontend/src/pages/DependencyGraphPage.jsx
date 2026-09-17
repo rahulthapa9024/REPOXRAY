@@ -3,11 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
     Network, Search, X, AlertCircle, GitBranch,
     FileCode2, Package, Loader2, Zap, Link,
-    FolderOpen, Info
+    FolderOpen, Info, ExternalLink
 } from 'lucide-react';
 import { ReactFlowProvider } from 'reactflow';
 import DashboardLayout from '../components/DashboardLayout';
 import GraphView from '../components/GraphView';
+import CodeViewer from '../components/CodeViewer';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -53,13 +54,14 @@ function Legend() {
 }
 
 /* ─── Node detail panel ─── */
-function NodePanel({ nodeId, graphData, onClose }) {
+function NodePanel({ nodeId, graphData, onClose, onOpenCode }) {
     if (!nodeId || !graphData) return null;
     const node = graphData.nodes.find(n => n.id === nodeId);
     if (!node) return null;
 
     const incoming = graphData.edges.filter(e => e.target === nodeId).map(e => e.source);
     const outgoing = graphData.edges.filter(e => e.source === nodeId).map(e => e.target);
+    const isFile = node.type === 'file';
 
     return (
         <motion.div
@@ -67,7 +69,7 @@ function NodePanel({ nodeId, graphData, onClose }) {
             initial={{ opacity: 0, x: 16 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 16 }}
-            className="absolute top-4 right-4 z-10 w-72 rounded-2xl border border-white/10 bg-slate-950/90 backdrop-blur-xl shadow-2xl overflow-hidden"
+            className="absolute top-4 right-4 z-20 w-80 rounded-2xl border border-white/10 bg-slate-950/95 backdrop-blur-xl shadow-2xl overflow-hidden"
         >
             <div className="flex items-center justify-between gap-2 border-b border-white/8 bg-white/5 px-4 py-3">
                 <div className="flex items-center gap-2 min-w-0">
@@ -82,6 +84,14 @@ function NodePanel({ nodeId, graphData, onClose }) {
                 </button>
             </div>
             <div className="p-4 space-y-4 text-xs">
+                {isFile && (
+                    <button
+                        onClick={() => onOpenCode(node.id, node)}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/15 py-2.5 px-3 font-semibold text-cyan-300 hover:bg-cyan-500/25 hover:border-cyan-500/60 transition-all shadow-lg shadow-cyan-950/40"
+                    >
+                        <FileCode2 size={14} /> View Full File & Contents
+                    </button>
+                )}
                 <div>
                     <p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-slate-500">Full path</p>
                     <p className="font-mono text-slate-300 break-all">{node.id}</p>
@@ -190,8 +200,10 @@ function DependencyGraphPage({ user }) {
     const [status, setStatus] = useState('idle'); // idle | loading | done | error
     const [graphData, setGraphData] = useState(null);
     const [repoName, setRepoName] = useState('');
+    const [clonedTo, setClonedTo] = useState(null);
     const [errorMsg, setErrorMsg] = useState('');
     const [selectedNodeId, setSelectedNodeId] = useState(null);
+    const [activeCodeViewer, setActiveCodeViewer] = useState(null); // { filePath, content }
     const inputRef = useRef(null);
 
     const handleAnalyze = useCallback(async (e) => {
@@ -202,8 +214,10 @@ function DependencyGraphPage({ user }) {
         setStatus('loading');
         setGraphData(null);
         setSelectedNodeId(null);
+        setActiveCodeViewer(null);
         setErrorMsg('');
         setRepoName('');
+        setClonedTo(null);
 
         try {
             const res = await fetch(`${API_URL}/api/analyze`, {
@@ -226,6 +240,7 @@ function DependencyGraphPage({ user }) {
 
             setGraphData(dep);
             setRepoName(data.repoName || '');
+            setClonedTo(data.clonedTo || null);
             setStatus('done');
         } catch (err) {
             setErrorMsg(err.message);
@@ -238,10 +253,41 @@ function DependencyGraphPage({ user }) {
         setStatus('idle');
         setGraphData(null);
         setSelectedNodeId(null);
+        setActiveCodeViewer(null);
         setErrorMsg('');
         setRepoName('');
+        setClonedTo(null);
         setTimeout(() => inputRef.current?.focus(), 50);
     };
+
+    const handleNodeClick = useCallback(async (nodeId, nodeData) => {
+        setSelectedNodeId(nodeId);
+
+        const node = graphData?.nodes?.find(n => n.id === nodeId);
+        if (!node || node.type !== 'file') return;
+
+        let content = nodeData?.content || node?.content || null;
+
+        setActiveCodeViewer({ filePath: nodeId, content });
+
+        if (content === null && clonedTo) {
+            try {
+                const res = await fetch(`${API_URL}/api/file`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ repoPath: clonedTo, filePath: nodeId }),
+                });
+                const fileRes = await res.json();
+                if (fileRes.success) {
+                    setActiveCodeViewer({ filePath: nodeId, content: fileRes.content });
+                } else {
+                    setActiveCodeViewer({ filePath: nodeId, content: `// Error loading file content: ${fileRes.error}` });
+                }
+            } catch (err) {
+                setActiveCodeViewer({ filePath: nodeId, content: `// Error loading file content: ${err.message}` });
+            }
+        }
+    }, [graphData, clonedTo]);
 
     const fileNodes = graphData?.nodes.filter(n => n.type === 'file').length ?? 0;
     const depNodes  = graphData?.nodes.filter(n => n.type === 'dependency').length ?? 0;
@@ -250,6 +296,15 @@ function DependencyGraphPage({ user }) {
     return (
         <DashboardLayout user={user}>
             <div className="relative z-10">
+                {/* ── File Content Modal ── */}
+                {activeCodeViewer && (
+                    <CodeViewer
+                        filePath={activeCodeViewer.filePath}
+                        content={activeCodeViewer.content}
+                        onClose={() => setActiveCodeViewer(null)}
+                    />
+                )}
+
                 {/* ── Header ── */}
                 <div className="mb-8">
                     <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[#5227FF]">
@@ -260,7 +315,7 @@ function DependencyGraphPage({ user }) {
                     </h1>
                     <p className="mt-1 text-sm text-slate-400">
                         Visualise every import relationship in your repository as an interactive,
-                        zoomable node graph. Click any file node for details.
+                        zoomed-in node graph. Click any file node to view its full source code.
                     </p>
                 </div>
 
@@ -416,7 +471,7 @@ function DependencyGraphPage({ user }) {
                                     <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-slate-950/80 backdrop-blur-md px-3 py-2">
                                         <Info size={12} className="text-slate-500" />
                                         <span className="text-[11px] text-slate-400">
-                                            Click a <span className="text-cyan-400 font-medium">file node</span> for details
+                                            Click any <span className="text-cyan-400 font-medium">file node</span> to open full code & contents
                                         </span>
                                     </div>
                                 </div>
@@ -428,6 +483,7 @@ function DependencyGraphPage({ user }) {
                                             nodeId={selectedNodeId}
                                             graphData={graphData}
                                             onClose={() => setSelectedNodeId(null)}
+                                            onOpenCode={handleNodeClick}
                                         />
                                     )}
                                 </AnimatePresence>
@@ -436,7 +492,7 @@ function DependencyGraphPage({ user }) {
                                     <GraphView
                                         rawNodes={graphData.nodes}
                                         rawEdges={graphData.edges}
-                                        onNodeClick={(id) => setSelectedNodeId(id)}
+                                        onNodeClick={handleNodeClick}
                                     />
                                 </ReactFlowProvider>
                             </div>

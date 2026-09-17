@@ -13,11 +13,11 @@ const dagreGraph = new dagre.graphlib.Graph();
 dagreGraph.setDefaultEdgeLabel(() => ({}));
 
 const getLayoutedElements = (nodes, edges, direction = 'TB') => {
-  dagreGraph.setGraph({ rankdir: direction });
+  dagreGraph.setGraph({ rankdir: direction, nodesep: 60, ranksep: 90 });
 
   nodes.forEach((node) => {
-    // We assume standard dimensions for our custom nodes to guide Dagre
-    dagreGraph.setNode(node.id, { width: 200, height: 50 });
+    // Standard dimensions for custom nodes in Dagre layout
+    dagreGraph.setNode(node.id, { width: 240, height: 60 });
   });
 
   edges.forEach((edge) => {
@@ -28,10 +28,9 @@ const getLayoutedElements = (nodes, edges, direction = 'TB') => {
 
   const layoutedNodes = nodes.map((node) => {
     const nodeWithPosition = dagreGraph.node(node.id);
-    // Shift slightly to center the node around the calculated point
     node.position = {
-      x: nodeWithPosition.x - 100,
-      y: nodeWithPosition.y - 25,
+      x: nodeWithPosition.x - 120,
+      y: nodeWithPosition.y - 30,
     };
     return node;
   });
@@ -44,7 +43,9 @@ function FitGraphView({ nodes }) {
 
   useEffect(() => {
     if (nodes.length > 0) {
-      requestAnimationFrame(() => fitView({ padding: 0.2, duration: 300 }));
+      requestAnimationFrame(() => {
+        fitView({ padding: 0.15, minZoom: 0.85, duration: 400 });
+      });
     }
   }, [fitView, nodes]);
 
@@ -67,8 +68,8 @@ export default function GraphView({ rawNodes, rawEdges, onNodeClick }) {
     const formattedNodes = rawNodes.map(n => ({
       id: n.id,
       type: 'custom',
-      data: { label: n.label, nodeType: n.type },
-      position: { x: 0, y: 0 } // temporary position
+      data: { label: n.label, nodeType: n.type, content: n.content, rawNode: n },
+      position: { x: 0, y: 0 }
     }));
 
     // Format edges
@@ -77,10 +78,10 @@ export default function GraphView({ rawNodes, rawEdges, onNodeClick }) {
       source: e.source,
       target: e.target,
       animated: true,
-      style: { stroke: 'rgba(255,255,255,0.3)', strokeWidth: 1.5 },
+      style: { stroke: 'rgba(34, 211, 238, 0.4)', strokeWidth: 2 },
       markerEnd: {
         type: MarkerType.ArrowClosed,
-        color: 'rgba(255,255,255,0.3)',
+        color: 'rgba(34, 211, 238, 0.7)',
       },
     }));
 
@@ -104,23 +105,24 @@ export default function GraphView({ rawNodes, rawEdges, onNodeClick }) {
         onEdgesChange={onEdgesChange}
         onNodeClick={(_, node) => {
           if (onNodeClick && node.data.nodeType === 'file') {
-            onNodeClick(node.id);
+            onNodeClick(node.id, node.data);
           }
         }}
         nodeTypes={nodeTypes}
         fitView
-        minZoom={0.1}
-        maxZoom={1.5}
+        fitViewOptions={{ padding: 0.15, minZoom: 0.85 }}
+        minZoom={0.05}
+        maxZoom={2.5}
         onInit={(instance) => {
           if (nodes.length > 0) {
-            instance.fitView({ padding: 0.2 });
+            instance.fitView({ padding: 0.15, minZoom: 0.85 });
           }
         }}
         attributionPosition="bottom-right"
         style={{ width: '100%', height: '100%' }}
       >
         <FitGraphView nodes={nodes} />
-        <Background color="rgba(255,255,255,0.05)" gap={20} size={1} />
+        <Background color="rgba(255,255,255,0.06)" gap={24} size={1} />
         <Controls showInteractive={false} />
       </ReactFlow>
     </div>

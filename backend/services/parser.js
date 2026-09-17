@@ -102,7 +102,8 @@ async function parseFile(filePath, repoPath) {
         return {
             path: relativePath,
             imports,
-            entities
+            entities,
+            content: code
         };
     } catch (error) {
         // If a file fails to parse entirely, we log a warning and skip it

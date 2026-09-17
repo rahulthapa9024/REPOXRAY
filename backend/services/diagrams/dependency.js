@@ -6,15 +6,20 @@ export function generateDependencyDiagram(parsedFiles) {
     const addedNodes = new Set();
     const fileLookup = {};
 
-    const addNode = (id, type = 'file') => {
+    const addNode = (id, type = 'file', content = null) => {
         if (!addedNodes.has(id)) {
-            nodes.push({ id, type, label: path.basename(id) || id });
+            nodes.push({ id, type, label: path.basename(id) || id, content });
             addedNodes.add(id);
+        } else if (content) {
+            const existing = nodes.find(n => n.id === id);
+            if (existing && !existing.content) {
+                existing.content = content;
+            }
         }
     };
 
     parsedFiles.forEach((fileData) => {
-        addNode(fileData.path, 'file');
+        addNode(fileData.path, 'file', fileData.content);
         const extension = path.extname(fileData.path);
         const withoutExtension = fileData.path.slice(0, -extension.length);
         fileLookup[withoutExtension] = fileData.path;
