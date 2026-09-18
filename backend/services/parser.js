@@ -45,24 +45,49 @@ async function parseFile(filePath, repoPath) {
                 const className = pathNode.node.id?.name;
                 if (!className) return;
 
+                const methods = pathNode.node.body.body
+                    .filter((member) => member.type === 'ClassMethod' || member.type === 'ClassPrivateMethod')
+                    .map((member) => {
+                        const prefix = member.type === 'ClassPrivateMethod' ? '-' : '+';
+                        const name = member.key?.name || 'method';
+                        const params = member.params?.map(p => p.name || p.left?.name || 'arg').filter(Boolean).join(', ') || '';
+                        return `${prefix} ${name}(${params})`;
+                    });
+
+                const properties = pathNode.node.body.body
+                    .filter((member) => member.type === 'ClassProperty' || member.type === 'ClassPrivateProperty')
+                    .map((member) => {
+                        const prefix = member.type === 'ClassPrivateProperty' ? '-' : '+';
+                        const name = member.key?.name || 'prop';
+                        return `${prefix} ${name}`;
+                    });
+
                 entities.push({
                     name: className,
                     type: 'class',
-                    methods: pathNode.node.body.body
-                        .filter((member) => member.type === 'ClassMethod' || member.type === 'ClassPrivateMethod')
-                        .map((member) => member.key?.name)
-                        .filter(Boolean),
+                    methods,
+                    properties,
                     extends: pathNode.node.superClass?.name || null,
                     implements: pathNode.node.implements?.map((item) => item.id?.name).filter(Boolean) || []
                 });
             },
             TSInterfaceDeclaration(pathNode) {
+                const ifaceName = pathNode.node.id?.name;
+                if (!ifaceName) return;
+
+                const methods = pathNode.node.body.body
+                    .filter((member) => member.type === 'TSMethodSignature')
+                    .map((member) => `+ ${member.key?.name || 'method'}()`);
+
+                const properties = pathNode.node.body.body
+                    .filter((member) => member.type === 'TSPropertySignature')
+                    .map((member) => `+ ${member.key?.name || 'prop'}`);
+
                 entities.push({
-                    name: pathNode.node.id.name,
+                    name: ifaceName,
                     type: 'interface',
-                    methods: pathNode.node.body.body
-                        .map((member) => member.key?.name)
-                        .filter(Boolean),
+                    methods,
+                    properties,
                     extends: pathNode.node.extends?.map((item) => item.expression?.name).filter(Boolean) || [],
                     implements: []
                 });
@@ -71,10 +96,20 @@ async function parseFile(filePath, repoPath) {
                 const functionName = pathNode.node.id?.name;
                 if (!functionName) return;
 
+                const isCapitalized = /^[A-Z]/.test(functionName);
+                const isExported = pathNode.parent.type === 'ExportNamedDeclaration' || pathNode.parent.type === 'ExportDefaultDeclaration';
+
+                // Keep only exported functions or capitalized Component/Constructors
+                if (!isExported && !isCapitalized) return;
+
+                const params = pathNode.node.params?.map(p => p.name || p.left?.name || 'param').filter(Boolean).join(', ') || '';
+                const methods = [`+ execute(${params})`];
+
                 entities.push({
                     name: functionName,
-                    type: 'function',
-                    methods: [],
+                    type: isCapitalized ? 'component' : 'function',
+                    methods,
+                    properties: [],
                     extends: null,
                     implements: []
                 });
@@ -86,10 +121,20 @@ async function parseFile(filePath, repoPath) {
 
                 if (!isFunction || !variableName) return;
 
+                const isCapitalized = /^[A-Z]/.test(variableName);
+                const isExported = pathNode.parentPath?.parent?.type === 'ExportNamedDeclaration';
+
+                // Only keep capitalized components (e.g. React components) or exported functions, ignore internal helper callbacks
+                if (!isExported && !isCapitalized) return;
+
+                const params = initializer.params?.map(p => p.name || p.left?.name || 'param').filter(Boolean).join(', ') || '';
+                const methods = [`+ render(${params})`];
+
                 entities.push({
                     name: variableName,
-                    type: 'function',
-                    methods: [],
+                    type: isCapitalized ? 'component' : 'function',
+                    methods,
+                    properties: [],
                     extends: null,
                     implements: []
                 });
