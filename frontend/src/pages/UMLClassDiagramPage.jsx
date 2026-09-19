@@ -1,14 +1,18 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     Activity, Search, X, AlertCircle, GitBranch,
-    FileCode2, Package, Loader2, Zap, Link,
-    FolderOpen, Info, Code, ChevronRight
+    FileCode2, Loader2, Link,
+    FolderOpen, Info, Code,
+    History, RefreshCw
 } from 'lucide-react';
 import { ReactFlowProvider } from 'reactflow';
+import { useAuth } from '@clerk/clerk-react';
 import DashboardLayout from '../components/DashboardLayout';
 import GraphView from '../components/GraphView';
 import CodeViewer from '../components/CodeViewer';
+import DiagramHistoryDrawer from '../components/DiagramHistoryDrawer';
+import DiagramHistorySection from '../components/DiagramHistorySection';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -38,47 +42,53 @@ function Legend() {
         { color: '#38bdf8', label: 'Interface (<<interface>>)', border: '#38bdf8' },
         { color: '#fbbf24', label: 'Component (<<component>>)', border: '#fbbf24' },
         { color: '#34d399', label: 'extends (Inheritance)', border: '#34d399', isLine: true, solid: true },
-        { color: '#fbbf24', label: 'implements (Realization)', border: '#fbbf24', isLine: true, dashed: true },
-        { color: '#94a3b8', label: 'uses (Dependency)', border: '#94a3b8', isLine: true, dashed: true },
+        { color: '#38bdf8', label: 'implements (Realization)', border: '#38bdf8', isLine: true, dashed: true },
     ];
     return (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
             {items.map(({ color, label, border, isLine, dashed }) => (
-                <div key={label} className="flex items-center gap-1.5">
+                <div key={label} className="flex items-center gap-2">
                     {isLine ? (
                         <span
-                            className="inline-block w-4 h-0 border-t-2"
-                            style={{ borderColor: border, borderStyle: dashed ? 'dashed' : 'solid' }}
+                            className="inline-block w-4 h-0.5"
+                            style={{
+                                background: dashed ? 'none' : color,
+                                borderTop: dashed ? `2px dashed ${border}` : 'none'
+                            }}
                         />
                     ) : (
                         <span
-                            className="inline-block h-2.5 w-2.5 rounded-sm border"
-                            style={{ background: `${color}30`, borderColor: border }}
+                            className="inline-block h-3 w-3 rounded-sm border"
+                            style={{ background: `${color}20`, borderColor: border }}
                         />
                     )}
-                    <span className="text-[11px] text-slate-400 font-mono">{label}</span>
+                    <span className="text-xs text-slate-400">{label}</span>
                 </div>
             ))}
         </div>
     );
 }
 
-/* ─── UML Entity Side Panel ─── */
+/* ─── UML Entity Slide-over Panel ─── */
 function UmlEntityPanel({ nodeId, graphData, onClose, onOpenCode }) {
     if (!nodeId || !graphData) return null;
-    const node = graphData.nodes.find(n => n.id === nodeId);
+    const node = graphData.nodes?.find(n => n.id === nodeId);
     if (!node) return null;
 
     const raw = node.rawNode || node;
-    const entityName = raw.entityName || node.label || node.id;
-    const stereotype = raw.stereotype || '<<class>>';
-    const filePath = raw.filePath || node.filePath || node.id.split(':')[0];
     const methods = raw.methods || [];
-    const extendsRef = raw.extends;
-    const implementsRefs = raw.implements || [];
+    const properties = raw.properties || [];
+    const entityType = raw.entityType || 'class';
+    const filePath = raw.filePath || (node.id.includes(':') ? node.id.split(':')[0] : null);
 
-    const incoming = graphData.edges.filter(e => e.target === nodeId).map(e => e.source);
-    const outgoing = graphData.edges.filter(e => e.source === nodeId).map(e => e.target);
+    const incoming = graphData.edges?.filter(e => e.target === nodeId).map(e => e.source) || [];
+    const outgoing = graphData.edges?.filter(e => e.source === nodeId).map(e => e.target) || [];
+
+    const badgeColor = entityType === 'interface'
+        ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+        : entityType === 'component'
+            ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
 
     return (
         <motion.div
@@ -86,19 +96,19 @@ function UmlEntityPanel({ nodeId, graphData, onClose, onOpenCode }) {
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 20 }}
-            className="absolute top-4 right-4 z-20 w-84 sm:w-96 rounded-2xl border border-white/10 bg-slate-950/95 backdrop-blur-xl shadow-2xl overflow-hidden flex flex-col max-h-[calc(100%-2rem)]"
+            className="absolute top-4 right-4 z-20 w-96 rounded-2xl border border-white/10 bg-slate-950/95 backdrop-blur-xl shadow-2xl overflow-hidden flex flex-col max-h-[85%]"
         >
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-white/5 px-5 py-4">
-                <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+            <div className="flex items-center justify-between gap-2 border-b border-white/8 bg-white/5 px-5 py-4 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
                         <Activity size={18} />
                     </div>
                     <div className="min-w-0">
-                        <span className="font-mono text-[10px] font-semibold text-emerald-400 uppercase tracking-wider block">
-                            {stereotype}
+                        <span className="font-mono text-xs font-bold text-white truncate block">{raw.entityName || node.label}</span>
+                        <span className={`inline-block mt-0.5 rounded border px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${badgeColor}`}>
+                            {raw.stereotype || `<<${entityType}>>`}
                         </span>
-                        <span className="font-mono text-sm font-bold text-white truncate block">{entityName}</span>
                     </div>
                 </div>
                 <button
@@ -111,72 +121,64 @@ function UmlEntityPanel({ nodeId, graphData, onClose, onOpenCode }) {
 
             {/* Scrollable content */}
             <div className="p-5 space-y-5 text-xs overflow-y-auto custom-scrollbar">
-                {/* View Source Code Action */}
-                <button
-                    onClick={() => onOpenCode(filePath, raw.content)}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 px-3 font-semibold text-emerald-300 hover:bg-emerald-500/25 hover:border-emerald-500/60 transition-all shadow-lg shadow-emerald-950/40"
-                >
-                    <FileCode2 size={14} /> View Source Code
-                </button>
+                {/* View Full Code Button */}
+                {filePath && (
+                    <button
+                        onClick={() => onOpenCode(filePath, raw.content)}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 px-3 font-semibold text-emerald-300 hover:bg-emerald-500/25 hover:border-emerald-500/60 transition-all shadow-lg shadow-emerald-950/40"
+                    >
+                        <FileCode2 size={14} /> View File Code ({filePath.split('/').pop()})
+                    </button>
+                )}
 
-                {/* Defined In File */}
+                {/* Attributes / Properties */}
                 <div>
-                    <p className="mb-1 font-mono text-[10px] uppercase tracking-widest text-slate-500">Defined File</p>
-                    <p className="font-mono text-slate-300 break-all text-xs bg-white/5 border border-white/8 rounded-xl p-2.5">
-                        {filePath}
+                    <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-slate-400 font-semibold flex items-center gap-1.5">
+                        Attributes & Properties ({properties.length})
                     </p>
-                </div>
-
-                {/* Methods & Properties */}
-                <div>
-                    <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-slate-400 flex items-center gap-1.5 font-semibold">
-                        <Code size={12} className="text-emerald-400" /> Methods & Signatures ({methods.length})
-                    </p>
-                    {methods.length === 0 ? (
-                        <p className="text-slate-500 italic">No methods defined</p>
+                    {properties.length === 0 ? (
+                        <p className="text-slate-500 italic">No declared public/private fields</p>
                     ) : (
-                        <ul className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                            {methods.map((method, idx) => (
-                                <li key={idx} className="font-mono text-xs text-slate-200 bg-white/5 border border-white/8 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
-                                    <span className="text-emerald-400 font-bold">•</span>
-                                    <span className="truncate">{method}</span>
+                        <ul className="space-y-1 max-h-36 overflow-y-auto font-mono text-[11px] pr-1">
+                            {properties.map((prop, idx) => (
+                                <li key={idx} className="truncate rounded-lg bg-white/5 px-2.5 py-1 text-slate-300">
+                                    {prop}
                                 </li>
                             ))}
                         </ul>
                     )}
                 </div>
 
-                {/* Inheritance / Implements */}
-                {(extendsRef || implementsRefs.length > 0) && (
-                    <div className="space-y-2">
-                        <p className="font-mono text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Hierarchy</p>
-                        {extendsRef && (
-                            <div className="flex items-center gap-2 font-mono text-xs text-slate-300 bg-white/5 border border-white/8 rounded-lg p-2">
-                                <span className="text-emerald-400 uppercase font-bold text-[10px]">Extends:</span>
-                                <span>{extendsRef}</span>
-                            </div>
-                        )}
-                        {implementsRefs.length > 0 && (
-                            <div className="flex items-center gap-2 font-mono text-xs text-slate-300 bg-white/5 border border-white/8 rounded-lg p-2">
-                                <span className="text-amber-400 uppercase font-bold text-[10px]">Implements:</span>
-                                <span>{implementsRefs.join(', ')}</span>
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                {/* Connections */}
+                {/* Methods / Operations */}
                 <div>
-                    <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-slate-400 flex items-center gap-1.5 font-semibold">
-                        <Link size={12} className="text-indigo-400" /> Relationships ({outgoing.length + incoming.length})
+                    <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-slate-400 font-semibold flex items-center gap-1.5">
+                        Methods & Operations ({methods.length})
+                    </p>
+                    {methods.length === 0 ? (
+                        <p className="text-slate-500 italic">No explicit methods found</p>
+                    ) : (
+                        <ul className="space-y-1 max-h-40 overflow-y-auto font-mono text-[11px] pr-1">
+                            {methods.map((method, idx) => (
+                                <li key={idx} className="truncate rounded-lg bg-white/5 px-2.5 py-1 text-emerald-300/90">
+                                    {method}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
+
+                {/* Hierarchy / Relationships */}
+                <div className="space-y-2 pt-2 border-t border-white/8">
+                    <p className="font-mono text-[10px] uppercase tracking-widest text-slate-400 font-semibold flex items-center gap-1">
+                        <Link size={10} className="text-emerald-400" /> Inheritance & Realization
                     </p>
                     {outgoing.length === 0 && incoming.length === 0 ? (
-                        <p className="text-slate-500 italic">No direct inheritance or usage links</p>
+                        <p className="text-slate-500 italic text-[11px]">Standalone entity</p>
                     ) : (
-                        <ul className="space-y-1.5 max-h-32 overflow-y-auto">
+                        <ul className="space-y-1">
                             {outgoing.map(id => (
                                 <li key={id} className="truncate rounded-xl border border-white/8 bg-white/5 px-3 py-1.5 font-mono text-slate-300 text-xs">
-                                    → {id.split(':').pop()}
+                                    → extends / implements {id.split(':').pop()}
                                 </li>
                             ))}
                             {incoming.map(id => (
@@ -202,14 +204,12 @@ function LoadingView({ repoName }) {
     ];
     const [step, setStep] = useState(0);
 
-    useState(() => {
-        let i = 0;
+    useEffect(() => {
         const id = setInterval(() => {
-            i = (i + 1) % steps.length;
-            setStep(i);
+            setStep(prev => (prev + 1) % steps.length);
         }, 1800);
         return () => clearInterval(id);
-    });
+    }, [steps.length]);
 
     return (
         <motion.div
@@ -257,6 +257,7 @@ function LoadingView({ repoName }) {
 
 /* ─── Main Page ─── */
 function UMLClassDiagramPage({ user }) {
+    const { getToken } = useAuth();
     const [url, setUrl] = useState('');
     const [status, setStatus] = useState('idle'); // idle | loading | done | error
     const [graphData, setGraphData] = useState(null);
@@ -266,13 +267,55 @@ function UMLClassDiagramPage({ user }) {
     const [errorMsg, setErrorMsg] = useState('');
     const [selectedNodeId, setSelectedNodeId] = useState(null);
     const [activeCodeViewer, setActiveCodeViewer] = useState(null); // { filePath, content }
+    const [history, setHistory] = useState([]);
+    const [isHistoryOpen, setIsHistoryOpen] = useState(false);
     const inputRef = useRef(null);
 
-    const handleAnalyze = useCallback(async (e) => {
-        e.preventDefault();
-        const trimmed = url.trim();
+    const fetchHistory = useCallback(async () => {
+        try {
+            const token = await getToken();
+            const res = await fetch(`${API_URL}/api/analyze/history`, {
+                headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {})
+                }
+            });
+            const data = await res.json();
+            if (res.ok && data.success && Array.isArray(data.history)) {
+                setHistory(data.history);
+            }
+        } catch {
+            /* ignore history fetch error */
+        }
+    }, [getToken]);
+
+    useEffect(() => {
+        fetchHistory();
+    }, [fetchHistory]);
+
+    async function handleDeleteHistoryItem(id) {
+        try {
+            const token = await getToken();
+            const res = await fetch(`${API_URL}/api/analyze/history/${id}`, {
+                method: 'DELETE',
+                headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {})
+                }
+            });
+            if (res.ok) {
+                setHistory(prev => prev.filter(item => item._id !== id));
+            }
+        } catch {
+            /* ignore deletion error */
+        }
+    }
+
+    const handleAnalyze = useCallback(async (e, force = false, targetUrl = null) => {
+        if (e && e.preventDefault) e.preventDefault();
+        const repoToAnalyze = targetUrl || url;
+        const trimmed = repoToAnalyze.trim();
         if (!trimmed) return;
 
+        setUrl(trimmed);
         setStatus('loading');
         setGraphData(null);
         setSelectedNodeId(null);
@@ -282,10 +325,14 @@ function UMLClassDiagramPage({ user }) {
         setClonedTo(null);
 
         try {
+            const token = await getToken();
             const res = await fetch(`${API_URL}/api/analyze`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ repoUrl: trimmed }),
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { Authorization: `Bearer ${token}` } : {})
+                },
+                body: JSON.stringify({ repoUrl: trimmed, forceReanalyze: force }),
             });
 
             const data = await res.json();
@@ -303,11 +350,12 @@ function UMLClassDiagramPage({ user }) {
             setRepoName(data.repoName || '');
             setClonedTo(data.clonedTo || null);
             setStatus('done');
+            fetchHistory();
         } catch (err) {
             setErrorMsg(err.message);
             setStatus('error');
         }
-    }, [url]);
+    }, [url, getToken, fetchHistory]);
 
     const handleClear = () => {
         setUrl('');
@@ -345,7 +393,7 @@ function UMLClassDiagramPage({ user }) {
         }
     }, [clonedTo]);
 
-    const handleNodeClick = useCallback((nodeId, nodeData) => {
+    const handleNodeClick = useCallback((nodeId) => {
         setSelectedNodeId(nodeId);
     }, []);
 
@@ -365,15 +413,15 @@ function UMLClassDiagramPage({ user }) {
         ? graphData.edges
         : graphData.edges.filter(e => filteredNodes.some(n => n.id === e.source) && filteredNodes.some(n => n.id === e.target));
 
-    const classCount     = graphData?.nodes.filter(n => (n.rawNode?.stereotype || n.stereotype || n.label || '').toLowerCase().includes('class')).length ?? 0;
-    const interfaceCount = graphData?.nodes.filter(n => (n.rawNode?.stereotype || n.stereotype || n.label || '').toLowerCase().includes('interface')).length ?? 0;
-    const componentCount = graphData?.nodes.filter(n => (n.rawNode?.stereotype || n.stereotype || n.label || '').toLowerCase().includes('component')).length ?? 0;
-    const edgeCount      = graphData?.edges.length ?? 0;
+    const classCount     = graphData?.nodes?.filter(n => (n.rawNode?.stereotype || n.stereotype || n.label || '').toLowerCase().includes('class')).length ?? 0;
+    const interfaceCount = graphData?.nodes?.filter(n => (n.rawNode?.stereotype || n.stereotype || n.label || '').toLowerCase().includes('interface')).length ?? 0;
+    const componentCount = graphData?.nodes?.filter(n => (n.rawNode?.stereotype || n.stereotype || n.label || '').toLowerCase().includes('component')).length ?? 0;
+    const edgeCount      = graphData?.edges?.length ?? 0;
 
     return (
         <DashboardLayout user={user}>
             <div className="relative z-10">
-                {/* ── File Code Inspection Modal ── */}
+                {/* ── File Content Modal ── */}
                 {activeCodeViewer && (
                     <CodeViewer
                         filePath={activeCodeViewer.filePath}
@@ -382,10 +430,21 @@ function UMLClassDiagramPage({ user }) {
                     />
                 )}
 
+                {/* ── History Drawer ── */}
+                <DiagramHistoryDrawer
+                    isOpen={isHistoryOpen}
+                    onClose={() => setIsHistoryOpen(false)}
+                    history={history}
+                    onSelectRepo={(repoUrl) => handleAnalyze(null, false, repoUrl)}
+                    onDeleteItem={handleDeleteHistoryItem}
+                    accentColor="#34d399"
+                    title="UML Class Diagram History"
+                />
+
                 {/* ── Header ── */}
                 <div className="mb-8">
                     <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-400">
-                        Workspace / UML Class Diagram
+                        Workspace / Logic Flow & Classes
                     </p>
                     <h1 className="mt-2 text-2xl font-bold tracking-tight text-white">
                         UML Class Diagram
@@ -395,7 +454,7 @@ function UMLClassDiagramPage({ user }) {
                     </p>
                 </div>
 
-                {/* ── URL Input ── */}
+                {/* ── URL Input & Actions ── */}
                 <form onSubmit={handleAnalyze} className="mb-8">
                     <div className="flex flex-col gap-3 sm:flex-row">
                         <div className="relative flex-1">
@@ -419,16 +478,34 @@ function UMLClassDiagramPage({ user }) {
                                 </button>
                             )}
                         </div>
-                        <button
-                            type="submit"
-                            disabled={status === 'loading' || !url.trim()}
-                            className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-6 py-3 text-sm font-semibold text-emerald-300 transition-all hover:bg-emerald-500/25 hover:border-emerald-500/60 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                            {status === 'loading'
-                                ? <><Loader2 className="h-4 w-4 animate-spin" /> Analyzing…</>
-                                : <><Activity className="h-4 w-4" /> Build UML Diagram</>
-                            }
-                        </button>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="submit"
+                                disabled={status === 'loading' || !url.trim()}
+                                className="flex-1 sm:flex-initial flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-6 py-3 text-sm font-semibold text-emerald-300 transition-all hover:bg-emerald-500/25 hover:border-emerald-500/60 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {status === 'loading'
+                                    ? <><Loader2 className="h-4 w-4 animate-spin" /> Analyzing…</>
+                                    : <><Activity className="h-4 w-4" /> Build UML Diagram</>
+                                }
+                            </button>
+
+                            {/* History Drawer Trigger Button */}
+                            <button
+                                type="button"
+                                onClick={() => setIsHistoryOpen(true)}
+                                className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition-all shrink-0"
+                                title="Open UML History"
+                            >
+                                <History className="h-4 w-4 text-emerald-400" />
+                                <span className="hidden md:inline">History</span>
+                                {history.length > 0 && (
+                                    <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-mono text-emerald-400">
+                                        {history.length}
+                                    </span>
+                                )}
+                            </button>
+                        </div>
                     </div>
                 </form>
 
@@ -501,13 +578,21 @@ function UMLClassDiagramPage({ user }) {
                                 {EXAMPLES.map(eg => (
                                     <button
                                         key={eg}
-                                        onClick={() => setUrl(eg)}
+                                        onClick={() => handleAnalyze(null, false, eg)}
                                         className="rounded-lg border border-white/8 bg-white/5 px-3 py-1.5 font-mono text-[10px] text-slate-400 transition-colors hover:bg-white/8 hover:text-white"
                                     >
                                         {eg.replace('https://github.com/', '')}
                                     </button>
                                 ))}
                             </div>
+
+                            {/* Recently Analyzed Repositories List */}
+                            <DiagramHistorySection
+                                history={history}
+                                onSelectRepo={(repoUrl) => handleAnalyze(null, false, repoUrl)}
+                                accentColor="#34d399"
+                                title="Recently Analyzed Repositories"
+                            />
                         </motion.div>
                     )}
 
@@ -531,12 +616,21 @@ function UMLClassDiagramPage({ user }) {
                                         {url}
                                     </p>
                                 </div>
-                                <div className="flex flex-wrap gap-2.5">
-                                    <StatChip label="Total Entities" value={graphData.nodes.length} color="#34d399" />
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <StatChip label="Total Entities" value={graphData.nodes?.length || 0} color="#34d399" />
                                     <StatChip label="Classes"        value={classCount} color="#34d399" />
                                     <StatChip label="Interfaces"     value={interfaceCount} color="#38bdf8" />
                                     <StatChip label="Components"     value={componentCount} color="#fbbf24" />
                                     <StatChip label="UML Edges"      value={edgeCount}  color="#818cf8" />
+
+                                    <button
+                                        onClick={() => handleAnalyze(null, true, url)}
+                                        title="Re-analyze repository from scratch"
+                                        className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+                                    >
+                                        <RefreshCw size={13} />
+                                        <span className="hidden sm:inline">Re-analyze</span>
+                                    </button>
                                 </div>
                             </div>
 

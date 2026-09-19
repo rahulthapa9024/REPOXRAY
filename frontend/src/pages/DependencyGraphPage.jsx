@@ -1,14 +1,17 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     Network, Search, X, AlertCircle, GitBranch,
     FileCode2, Package, Loader2, Zap, Link,
-    FolderOpen, Info, ExternalLink
+    FolderOpen, Info, History, RefreshCw
 } from 'lucide-react';
 import { ReactFlowProvider } from 'reactflow';
+import { useAuth } from '@clerk/clerk-react';
 import DashboardLayout from '../components/DashboardLayout';
 import GraphView from '../components/GraphView';
 import CodeViewer from '../components/CodeViewer';
+import DiagramHistoryDrawer from '../components/DiagramHistoryDrawer';
+import DiagramHistorySection from '../components/DiagramHistorySection';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -136,19 +139,17 @@ function LoadingView({ repoName }) {
     const steps = [
         'Cloning repository…',
         'Scanning source files…',
-        'Parsing import graph…',
-        'Computing layout…',
+        'Parsing AST import declarations…',
+        'Building graph relationships…',
     ];
     const [step, setStep] = useState(0);
 
-    useState(() => {
-        let i = 0;
+    useEffect(() => {
         const id = setInterval(() => {
-            i = (i + 1) % steps.length;
-            setStep(i);
+            setStep(prev => (prev + 1) % steps.length);
         }, 1800);
         return () => clearInterval(id);
-    });
+    }, [steps.length]);
 
     return (
         <motion.div
@@ -166,7 +167,7 @@ function LoadingView({ repoName }) {
                     transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
                 />
                 <div className="absolute inset-0 flex items-center justify-center">
-                    <Network size={22} style={{ color: '#A6C8FF' }} />
+                    <Network size={22} className="text-[#A6C8FF]" />
                 </div>
             </div>
             <div className="text-center">
@@ -196,6 +197,7 @@ function LoadingView({ repoName }) {
 
 /* ─── Main Page ─── */
 function DependencyGraphPage({ user }) {
+    const { getToken } = useAuth();
     const [url, setUrl] = useState('');
     const [status, setStatus] = useState('idle'); // idle | loading | done | error
     const [graphData, setGraphData] = useState(null);
@@ -204,13 +206,55 @@ function DependencyGraphPage({ user }) {
     const [errorMsg, setErrorMsg] = useState('');
     const [selectedNodeId, setSelectedNodeId] = useState(null);
     const [activeCodeViewer, setActiveCodeViewer] = useState(null); // { filePath, content }
+    const [history, setHistory] = useState([]);
+    const [isHistoryOpen, setIsHistoryOpen] = useState(false);
     const inputRef = useRef(null);
 
-    const handleAnalyze = useCallback(async (e) => {
-        e.preventDefault();
-        const trimmed = url.trim();
+    const fetchHistory = useCallback(async () => {
+        try {
+            const token = await getToken();
+            const res = await fetch(`${API_URL}/api/analyze/history`, {
+                headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {})
+                }
+            });
+            const data = await res.json();
+            if (res.ok && data.success && Array.isArray(data.history)) {
+                setHistory(data.history);
+            }
+        } catch {
+            /* ignore history fetch error */
+        }
+    }, [getToken]);
+
+    useEffect(() => {
+        fetchHistory();
+    }, [fetchHistory]);
+
+    async function handleDeleteHistoryItem(id) {
+        try {
+            const token = await getToken();
+            const res = await fetch(`${API_URL}/api/analyze/history/${id}`, {
+                method: 'DELETE',
+                headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {})
+                }
+            });
+            if (res.ok) {
+                setHistory(prev => prev.filter(item => item._id !== id));
+            }
+        } catch {
+            /* ignore deletion error */
+        }
+    }
+
+    const handleAnalyze = useCallback(async (e, force = false, targetUrl = null) => {
+        if (e && e.preventDefault) e.preventDefault();
+        const repoToAnalyze = targetUrl || url;
+        const trimmed = repoToAnalyze.trim();
         if (!trimmed) return;
 
+        setUrl(trimmed);
         setStatus('loading');
         setGraphData(null);
         setSelectedNodeId(null);
@@ -220,10 +264,14 @@ function DependencyGraphPage({ user }) {
         setClonedTo(null);
 
         try {
+            const token = await getToken();
             const res = await fetch(`${API_URL}/api/analyze`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ repoUrl: trimmed }),
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { Authorization: `Bearer ${token}` } : {})
+                },
+                body: JSON.stringify({ repoUrl: trimmed, forceReanalyze: force }),
             });
 
             const data = await res.json();
@@ -242,11 +290,12 @@ function DependencyGraphPage({ user }) {
             setRepoName(data.repoName || '');
             setClonedTo(data.clonedTo || null);
             setStatus('done');
+            fetchHistory();
         } catch (err) {
             setErrorMsg(err.message);
             setStatus('error');
         }
-    }, [url]);
+    }, [url, getToken, fetchHistory]);
 
     const handleClear = () => {
         setUrl('');
@@ -289,9 +338,9 @@ function DependencyGraphPage({ user }) {
         }
     }, [graphData, clonedTo]);
 
-    const fileNodes = graphData?.nodes.filter(n => n.type === 'file').length ?? 0;
-    const depNodes  = graphData?.nodes.filter(n => n.type === 'dependency').length ?? 0;
-    const edgeCount = graphData?.edges.length ?? 0;
+    const fileNodes = graphData?.nodes?.filter(n => n.type === 'file')?.length ?? 0;
+    const depNodes  = graphData?.nodes?.filter(n => n.type === 'dependency')?.length ?? 0;
+    const edgeCount = graphData?.edges?.length ?? 0;
 
     return (
         <DashboardLayout user={user}>
@@ -304,6 +353,17 @@ function DependencyGraphPage({ user }) {
                         onClose={() => setActiveCodeViewer(null)}
                     />
                 )}
+
+                {/* ── History Drawer ── */}
+                <DiagramHistoryDrawer
+                    isOpen={isHistoryOpen}
+                    onClose={() => setIsHistoryOpen(false)}
+                    history={history}
+                    onSelectRepo={(repoUrl) => handleAnalyze(null, false, repoUrl)}
+                    onDeleteItem={handleDeleteHistoryItem}
+                    accentColor="#5227FF"
+                    title="Dependency Graph History"
+                />
 
                 {/* ── Header ── */}
                 <div className="mb-8">
@@ -319,7 +379,7 @@ function DependencyGraphPage({ user }) {
                     </p>
                 </div>
 
-                {/* ── URL Input ── */}
+                {/* ── URL Input & Actions ── */}
                 <form onSubmit={handleAnalyze} className="mb-8">
                     <div className="flex flex-col gap-3 sm:flex-row">
                         <div className="relative flex-1">
@@ -343,16 +403,34 @@ function DependencyGraphPage({ user }) {
                                 </button>
                             )}
                         </div>
-                        <button
-                            type="submit"
-                            disabled={status === 'loading' || !url.trim()}
-                            className="flex items-center justify-center gap-2 rounded-xl border border-[#5227FF]/40 bg-[#5227FF]/15 px-6 py-3 text-sm font-semibold text-[#A6C8FF] transition-all hover:bg-[#5227FF]/25 hover:border-[#5227FF]/60 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                            {status === 'loading'
-                                ? <><Loader2 className="h-4 w-4 animate-spin" /> Analyzing…</>
-                                : <><Network className="h-4 w-4" /> Build Graph</>
-                            }
-                        </button>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="submit"
+                                disabled={status === 'loading' || !url.trim()}
+                                className="flex-1 sm:flex-initial flex items-center justify-center gap-2 rounded-xl border border-[#5227FF]/40 bg-[#5227FF]/15 px-6 py-3 text-sm font-semibold text-[#A6C8FF] transition-all hover:bg-[#5227FF]/25 hover:border-[#5227FF]/60 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {status === 'loading'
+                                    ? <><Loader2 className="h-4 w-4 animate-spin" /> Analyzing…</>
+                                    : <><Network className="h-4 w-4" /> Build Graph</>
+                                }
+                            </button>
+
+                            {/* History Drawer Trigger Button */}
+                            <button
+                                type="button"
+                                onClick={() => setIsHistoryOpen(true)}
+                                className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition-all shrink-0"
+                                title="Open Graph History"
+                            >
+                                <History className="h-4 w-4 text-[#A6C8FF]" />
+                                <span className="hidden md:inline">History</span>
+                                {history.length > 0 && (
+                                    <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-mono text-[#A6C8FF]">
+                                        {history.length}
+                                    </span>
+                                )}
+                            </button>
+                        </div>
                     </div>
                 </form>
 
@@ -425,13 +503,21 @@ function DependencyGraphPage({ user }) {
                                 {EXAMPLES.map(eg => (
                                     <button
                                         key={eg}
-                                        onClick={() => setUrl(eg)}
+                                        onClick={() => handleAnalyze(null, false, eg)}
                                         className="rounded-lg border border-white/8 bg-white/5 px-3 py-1.5 font-mono text-[10px] text-slate-400 transition-colors hover:bg-white/8 hover:text-white"
                                     >
                                         {eg.replace('https://github.com/', '')}
                                     </button>
                                 ))}
                             </div>
+
+                            {/* Recently Analyzed Repositories List */}
+                            <DiagramHistorySection
+                                history={history}
+                                onSelectRepo={(repoUrl) => handleAnalyze(null, false, repoUrl)}
+                                accentColor="#5227FF"
+                                title="Recently Analyzed Repositories"
+                            />
                         </motion.div>
                     )}
 
@@ -455,10 +541,19 @@ function DependencyGraphPage({ user }) {
                                         {url}
                                     </p>
                                 </div>
-                                <div className="flex flex-wrap gap-2.5">
+                                <div className="flex flex-wrap items-center gap-2.5">
                                     <StatChip label="Source files"   value={fileNodes} color="#22d3ee" />
                                     <StatChip label="Ext. packages"  value={depNodes}  color="#fbbf24" />
                                     <StatChip label="Import edges"   value={edgeCount} color="#818cf8" />
+
+                                    <button
+                                        onClick={() => handleAnalyze(null, true, url)}
+                                        title="Re-analyze repository from scratch"
+                                        className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+                                    >
+                                        <RefreshCw size={13} />
+                                        <span className="hidden sm:inline">Re-analyze</span>
+                                    </button>
                                 </div>
                             </div>
 
