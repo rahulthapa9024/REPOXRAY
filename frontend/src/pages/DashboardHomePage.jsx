@@ -63,11 +63,10 @@ const FEATURES = [
         path: '/home/quality',
         label: 'Code Quality',
         artifact: 'quality.diff',
-        description: 'Identify technical debt hotspots and complexity spikes before they hit production.',
+        description: 'AI-powered repository audit. Track maintainability, debt index, security hygiene, and refactor roadmap.',
         icon: Zap,
         color: '#FF9FFC',
-        comingSoon: true,
-        stats: 'Queued',
+        stats: 'AI-Audit',
     },
 ];
 

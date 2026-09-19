@@ -5,6 +5,7 @@ import analyzeRouter from '../routes/analyze.js';
 import fileRouter from '../routes/file.js';
 import authRouter from '../routes/auth.js';
 import overviewRouter from '../routes/overview.js';
+import qualityRouter from '../routes/quality.js';
 import morgan from 'morgan';
 import { rateLimit } from 'express-rate-limit';
 
@@ -32,6 +33,7 @@ app.use('/api/analyze', analyzeRouter);
 app.use('/api/file', fileRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/overview', overviewRouter);
+app.use('/api/quality', qualityRouter);
 
 app.use((err, req, res, next) => {
     console.error('Unhandled Error:', err);

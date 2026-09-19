@@ -3,19 +3,28 @@ import fs from 'fs-extra';
 import { cloneRepo } from '../services/cloneRepo.js';
 import { parseRepository } from '../services/parser.js';
 import { askGemini } from '../services/gemini.js';
+import RepoQuality from '../models/RepoQuality.js';
+
+const IGNORED_DIRS = new Set([
+    'node_modules', '.git', 'dist', 'build', '.next', 'coverage', '__pycache__', '.venv', 'vendor'
+]);
 
 function isValidGitHubUrl(url) {
     const githubUrlRegex = /^https?:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+(\.git)?$/i;
     return githubUrlRegex.test(url);
 }
 
-const IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'coverage']);
-
 /**
  * Recursively collect all relative file paths (excluding ignored dirs).
  */
 async function collectFilePaths(dirPath, basePath, paths = []) {
-    const entries = await fs.readdir(dirPath, { withFileTypes: true });
+    let entries;
+    try {
+        entries = await fs.readdir(dirPath, { withFileTypes: true });
+    } catch {
+        return paths;
+    }
+
     for (const entry of entries) {
         if (entry.isDirectory()) {
             if (!IGNORED_DIRS.has(entry.name)) {
@@ -29,192 +38,614 @@ async function collectFilePaths(dirPath, basePath, paths = []) {
 }
 
 /**
- * Heuristic quality checks — fast, no AI needed.
+ * Calculate grade from overall score.
  */
-async function runHeuristicChecks(tempPath, parsedFiles, allPaths) {
-    const results = [];
+function calculateGrade(score) {
+    if (score >= 90) return 'A+';
+    if (score >= 80) return 'A';
+    if (score >= 70) return 'B';
+    if (score >= 60) return 'C';
+    if (score >= 50) return 'D';
+    return 'F';
+}
 
-    // 1. Folder structure check
+/**
+ * Evaluates the 6 comprehensive quality pillars with deterministic heuristics.
+ */
+async function evaluatePillars(tempPath, parsedFiles, allPaths) {
+    const sourceFiles = allPaths.filter(p => ['.js', '.jsx', '.ts', '.tsx', '.py', '.go', '.rs', '.java', '.c', '.cpp', '.php', '.rb', '.cs'].includes(path.extname(p).toLowerCase()));
+    
+    // -------------------------------------------------------------
+    // 1. Architecture & Structure (Weight: 20%)
+    // -------------------------------------------------------------
     const topLevelDirs = new Set();
     for (const p of allPaths) {
         const parts = p.split(path.sep);
         if (parts.length > 1) topLevelDirs.add(parts[0]);
     }
-    const knownStructureFolders = ['src', 'lib', 'components', 'pages', 'routes', 'controllers', 'services', 'models', 'utils', 'helpers', 'hooks', 'tests', 'test', '__tests__'];
-    const goodFolders = [...topLevelDirs].filter(d => knownStructureFolders.includes(d.toLowerCase()));
-    const folderScore = Math.min(100, goodFolders.length * 15 + (topLevelDirs.size > 0 ? 10 : 0));
-    results.push({
-        criterion: 'Folder Structure',
-        score: folderScore,
-        maxScore: 100,
-        details: topLevelDirs.size > 0
-            ? `Found ${topLevelDirs.size} top-level directories. Recognized patterns: ${goodFolders.length > 0 ? goodFolders.join(', ') : 'none'}.`
-            : 'No subdirectories found — all files at root level.',
-        items: [...topLevelDirs].map(d => ({
-            label: d,
-            ok: goodFolders.includes(d.toLowerCase()),
-            note: goodFolders.includes(d.toLowerCase()) ? 'Recognized folder pattern' : 'Non-standard folder'
-        }))
+    const recognizedPatterns = ['src', 'lib', 'components', 'pages', 'app', 'routes', 'controllers', 'services', 'models', 'utils', 'helpers', 'hooks', 'tests', 'test', '__tests__', 'api', 'middleware', 'public', 'config'];
+    const matchedPatterns = [...topLevelDirs].filter(d => recognizedPatterns.includes(d.toLowerCase()));
+    
+    // Naming conventions check (camelCase, kebab-case, or PascalCase)
+    const validNamingRegex = /^[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*$/;
+    const wellNamedCount = sourceFiles.filter(p => validNamingRegex.test(path.basename(p))).length;
+    const namingRatio = sourceFiles.length > 0 ? (wellNamedCount / sourceFiles.length) : 1;
+
+    let archScore = 50;
+    if (matchedPatterns.length >= 3) archScore += 30;
+    else if (matchedPatterns.length >= 1) archScore += 15;
+    if (topLevelDirs.size > 0 && topLevelDirs.size <= 12) archScore += 10;
+    if (namingRatio >= 0.85) archScore += 10;
+    archScore = Math.min(100, Math.max(10, archScore));
+
+    const archPillar = {
+        id: 'architecture',
+        title: 'Architecture & Structure',
+        weight: 20,
+        score: archScore,
+        summary: `${matchedPatterns.length} standard architectural layers detected (${matchedPatterns.slice(0, 5).join(', ') || 'flat layout'}).`,
+        items: [
+            {
+                label: 'Layered Folder Structure',
+                status: matchedPatterns.length >= 2 ? 'pass' : (matchedPatterns.length === 1 ? 'warn' : 'fail'),
+                note: matchedPatterns.length > 0 ? `Recognized: ${matchedPatterns.join(', ')}` : 'Flat structure, missing standard modular folders'
+            },
+            {
+                label: 'Consistent Naming Conventions',
+                status: namingRatio >= 0.85 ? 'pass' : 'warn',
+                note: `${Math.round(namingRatio * 100)}% of source files adhere to standardized naming conventions`
+            },
+            {
+                label: 'Top-Level Cleanliness',
+                status: topLevelDirs.size <= 12 ? 'pass' : 'warn',
+                note: `${topLevelDirs.size} top-level directories present`
+            }
+        ]
+    };
+
+    // -------------------------------------------------------------
+    // 2. Code Health & Complexity (Weight: 20%)
+    // -------------------------------------------------------------
+    const hotspots = [];
+    let totalLines = 0;
+    
+    for (const f of parsedFiles) {
+        const lines = (f.content || '').split('\n').length;
+        totalLines += lines;
+        if (lines > 350) {
+            hotspots.push({
+                filePath: f.path,
+                lines,
+                reason: `Exceeds 350 lines (${lines} LOC). Violates Single Responsibility Principle.`
+            });
+        }
+    }
+    hotspots.sort((a, b) => b.lines - a.lines);
+
+    const avgLines = parsedFiles.length > 0 ? Math.round(totalLines / parsedFiles.length) : 0;
+    let healthScore = 100;
+    // Deduct for monolithic files
+    healthScore -= Math.min(45, hotspots.length * 8);
+    // Deduct if average file size is unusually high
+    if (avgLines > 200) healthScore -= 15;
+    else if (avgLines > 120) healthScore -= 5;
+    healthScore = Math.min(100, Math.max(20, healthScore));
+
+    const healthPillar = {
+        id: 'health',
+        title: 'Code Health & Complexity',
+        weight: 20,
+        score: healthScore,
+        summary: `Average file size: ${avgLines} lines. ${hotspots.length} monolithic file(s) identified (>350 LOC).`,
+        items: [
+            {
+                label: 'Monolithic "God File" Prevention',
+                status: hotspots.length === 0 ? 'pass' : (hotspots.length <= 3 ? 'warn' : 'fail'),
+                note: hotspots.length === 0 ? 'No files exceed 350 lines limit' : `${hotspots.length} file(s) exceed 350 LOC limit`
+            },
+            {
+                label: 'Average Module Density',
+                status: avgLines <= 150 ? 'pass' : 'warn',
+                note: `Average ${avgLines} lines per source file`
+            },
+            {
+                label: 'Modular Decomposition',
+                status: parsedFiles.length > 5 ? 'pass' : 'warn',
+                note: `${parsedFiles.length} parsed code modules tracked`
+            }
+        ]
+    };
+
+    // -------------------------------------------------------------
+    // 3. Testing & QA (Weight: 15%)
+    // -------------------------------------------------------------
+    const testFiles = allPaths.filter(p => {
+        const lower = p.toLowerCase();
+        return /\.(test|spec)\.[jt]sx?$/.test(lower) ||
+            lower.includes('__tests__') ||
+            lower.includes('/test/') ||
+            lower.includes('/tests/') ||
+            lower.endsWith('_test.go') ||
+            lower.endsWith('test_.py') ||
+            lower.endsWith('_test.py');
     });
 
-    // 2. README check
-    const readmeExists = allPaths.some(p => /readme\.md/i.test(path.basename(p)));
-    results.push({
-        criterion: 'Documentation (README)',
-        score: readmeExists ? 100 : 0,
-        maxScore: 100,
-        details: readmeExists ? 'README.md found in repository root.' : 'No README.md found. Consider adding documentation.',
-        items: [{ label: 'README.md', ok: readmeExists, note: readmeExists ? 'Present' : 'Missing' }]
-    });
+    let hasPackageJson = false;
+    let hasTestScript = false;
+    let testFrameworkFound = 'None detected';
+    try {
+        const pkgPath = path.join(tempPath, 'package.json');
+        if (await fs.pathExists(pkgPath)) {
+            hasPackageJson = true;
+            const pkg = await fs.readJson(pkgPath);
+            const scriptTest = pkg.scripts?.test || '';
+            if (scriptTest && !scriptTest.includes('no test specified')) {
+                hasTestScript = true;
+            }
+            const allDeps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+            const detected = [];
+            if (allDeps.jest) detected.push('Jest');
+            if (allDeps.vitest) detected.push('Vitest');
+            if (allDeps.mocha) detected.push('Mocha');
+            if (allDeps.cypress) detected.push('Cypress');
+            if (allDeps.playwright || allDeps['@playwright/test']) detected.push('Playwright');
+            if (allDeps['@testing-library/react']) detected.push('React Testing Library');
+            if (detected.length > 0) testFrameworkFound = detected.join(', ');
+        }
+    } catch { /* ignore json parse errors */ }
 
-    // 3. File naming conventions
-    const sourceFiles = allPaths.filter(p => ['.js', '.jsx', '.ts', '.tsx'].includes(path.extname(p)));
-    const camelOrKebab = sourceFiles.filter(p => /^[a-z][a-zA-Z0-9]*(\.[jt]sx?)?$|^[a-z][a-z0-9-]*(\.[jt]sx?)?$/.test(path.basename(p)));
-    const namingScore = sourceFiles.length > 0 ? Math.round((camelOrKebab.length / sourceFiles.length) * 100) : 80;
-    results.push({
-        criterion: 'File Naming Conventions',
-        score: namingScore,
-        maxScore: 100,
-        details: `${camelOrKebab.length}/${sourceFiles.length} source files follow camelCase or kebab-case naming.`,
-        items: sourceFiles.slice(0, 10).map(p => ({
-            label: path.basename(p),
-            ok: /^[a-z][a-zA-Z0-9]*(\.[jt]sx?)?$|^[a-z][a-z0-9-]*(\.[jt]sx?)?$/.test(path.basename(p)),
-            note: path.basename(p)
-        }))
-    });
+    const testRatio = sourceFiles.length > 0 ? (testFiles.length / sourceFiles.length) : 0;
+    let testScore = 0;
+    if (testFiles.length > 0) testScore += 40;
+    if (testRatio >= 0.2) testScore += 30;
+    else if (testRatio > 0.05) testScore += 15;
+    if (hasTestScript) testScore += 20;
+    if (testFrameworkFound !== 'None detected') testScore += 10;
+    testScore = Math.min(100, Math.max(10, testScore));
 
-    // 4. Test coverage signal
-    const testFiles = allPaths.filter(p => /\.(test|spec)\.[jt]sx?$/.test(p) || p.includes('__tests__') || p.includes('/tests/') || p.includes('/test/'));
-    const testRatio = sourceFiles.length > 0 ? testFiles.length / sourceFiles.length : 0;
-    const testScore = Math.min(100, Math.round(testRatio * 300));
-    results.push({
-        criterion: 'Test Coverage Signal',
+    const testPillar = {
+        id: 'testing',
+        title: 'Testing & QA',
+        weight: 15,
         score: testScore,
-        maxScore: 100,
-        details: `Found ${testFiles.length} test file(s) across ${sourceFiles.length} source files (${Math.round(testRatio * 100)}% coverage signal).`,
-        items: testFiles.slice(0, 8).map(f => ({ label: path.basename(f), ok: true, note: 'Test file' }))
-    });
-
-    // 5. Dependency management
-    const hasPackageJson = await fs.pathExists(path.join(tempPath, 'package.json'));
-    const hasLockFile = allPaths.some(p => ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml'].includes(path.basename(p)));
-    const depScore = (hasPackageJson ? 60 : 0) + (hasLockFile ? 40 : 0);
-    results.push({
-        criterion: 'Dependency Management',
-        score: depScore,
-        maxScore: 100,
-        details: `package.json: ${hasPackageJson ? '✓' : '✗'}, Lock file: ${hasLockFile ? '✓' : '✗'}`,
+        summary: testFiles.length > 0
+            ? `${testFiles.length} test suite file(s) found across ${sourceFiles.length} source files (${Math.round(testRatio * 100)}% ratio).`
+            : 'No automated test files or test runner discovered.',
         items: [
-            { label: 'package.json', ok: hasPackageJson, note: hasPackageJson ? 'Present' : 'Missing' },
-            { label: 'Lock file', ok: hasLockFile, note: hasLockFile ? 'Present' : 'Missing' }
+            {
+                label: 'Automated Test Files',
+                status: testFiles.length >= 3 ? 'pass' : (testFiles.length > 0 ? 'warn' : 'fail'),
+                note: testFiles.length > 0 ? `${testFiles.length} test files detected` : 'Zero test files found in repository'
+            },
+            {
+                label: 'Test-to-Source Coverage Signal',
+                status: testRatio >= 0.15 ? 'pass' : (testRatio > 0 ? 'warn' : 'fail'),
+                note: `${Math.round(testRatio * 100)}% test-to-source file ratio`
+            },
+            {
+                label: 'Configured Test Runner',
+                status: hasTestScript ? 'pass' : 'warn',
+                note: hasTestScript ? `Framework: ${testFrameworkFound}` : 'No active test runner command in scripts'
+            }
         ]
-    });
+    };
 
-    // 6. Code modularity (avg file size)
-    const fileSizes = parsedFiles.map(f => (f.content || '').split('\n').length);
-    const avgLines = fileSizes.length > 0 ? fileSizes.reduce((a, b) => a + b, 0) / fileSizes.length : 0;
-    const largeFiles = parsedFiles.filter(f => (f.content || '').split('\n').length > 300);
-    const modularityScore = Math.max(0, Math.min(100, 100 - largeFiles.length * 10));
-    results.push({
-        criterion: 'Code Modularity',
-        score: modularityScore,
-        maxScore: 100,
-        details: `Average file size: ${Math.round(avgLines)} lines. ${largeFiles.length} file(s) exceed 300 lines — consider splitting.`,
-        items: largeFiles.slice(0, 6).map(f => ({
-            label: path.basename(f.path),
-            ok: false,
-            note: `${(f.content || '').split('\n').length} lines`
-        }))
-    });
-
-    // 7. .gitignore / environment hygiene
+    // -------------------------------------------------------------
+    // 4. Security & Hygiene (Weight: 15%)
+    // -------------------------------------------------------------
     const hasGitignore = await fs.pathExists(path.join(tempPath, '.gitignore'));
-    const hasEnvExample = allPaths.some(p => p.includes('.env.example') || p.includes('.env.sample'));
-    const hasEnvActual = allPaths.some(p => path.basename(p) === '.env');
-    const hygieneScore = (hasGitignore ? 50 : 0) + (hasEnvExample ? 30 : 0) + (hasEnvActual ? -30 : 20);
-    results.push({
-        criterion: 'Environment & Security Hygiene',
-        score: Math.max(0, Math.min(100, hygieneScore + 30)),
-        maxScore: 100,
-        details: `.gitignore: ${hasGitignore ? '✓' : '✗'}, .env.example: ${hasEnvExample ? '✓' : '✗'}, .env committed: ${hasEnvActual ? '⚠ WARNING' : '✓ clean'}`,
+    const hasEnvExample = allPaths.some(p => {
+        const b = path.basename(p).toLowerCase();
+        return b === '.env.example' || b === '.env.sample' || b === '.env.template';
+    });
+    const hasCommittedEnv = allPaths.some(p => {
+        const b = path.basename(p).toLowerCase();
+        return b === '.env' || b === '.env.local' || b === '.env.production';
+    });
+    const hasCommittedKeys = allPaths.some(p => {
+        const ext = path.extname(p).toLowerCase();
+        return ['.pem', '.key', '.p12', '.pfx'].includes(ext) || path.basename(p) === 'id_rsa';
+    });
+    const hasLockfile = allPaths.some(p => ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'cargo.lock', 'poetry.lock', 'gemfile.lock'].includes(path.basename(p).toLowerCase()));
+
+    let secScore = 40;
+    if (hasGitignore) secScore += 25;
+    if (hasLockfile) secScore += 20;
+    if (hasEnvExample) secScore += 15;
+    if (hasCommittedEnv || hasCommittedKeys) secScore -= 50;
+    secScore = Math.min(100, Math.max(10, secScore));
+
+    const secPillar = {
+        id: 'security',
+        title: 'Security & Hygiene',
+        weight: 15,
+        score: secScore,
+        summary: (hasCommittedEnv || hasCommittedKeys)
+            ? 'CRITICAL WARNING: Unencrypted environment files or private keys were committed to git!'
+            : 'Clean environment hygiene. No committed credentials or leaked secrets found.',
         items: [
-            { label: '.gitignore', ok: hasGitignore, note: hasGitignore ? 'Present' : 'Missing' },
-            { label: '.env.example', ok: hasEnvExample, note: hasEnvExample ? 'Good practice' : 'Not found' },
-            { label: '.env in repo', ok: !hasEnvActual, note: hasEnvActual ? '⚠ Secrets may be exposed!' : 'Not committed ✓' }
+            {
+                label: 'Committed Secret Prevention',
+                status: (!hasCommittedEnv && !hasCommittedKeys) ? 'pass' : 'fail',
+                note: (!hasCommittedEnv && !hasCommittedKeys) ? 'Clean: No committed .env or private key files' : 'CRITICAL: Leaked .env or private key in git tree'
+            },
+            {
+                label: 'Environment Template (.env.example)',
+                status: hasEnvExample ? 'pass' : 'warn',
+                note: hasEnvExample ? '.env.example template present' : 'Missing .env.example configuration template'
+            },
+            {
+                label: 'Git Exclusion Rules (.gitignore)',
+                status: hasGitignore ? 'pass' : 'fail',
+                note: hasGitignore ? '.gitignore properly configured' : 'Missing .gitignore file'
+            },
+            {
+                label: 'Lockfile Reproducibility',
+                status: hasLockfile ? 'pass' : 'warn',
+                note: hasLockfile ? 'Lockfile present for deterministic builds' : 'No lockfile found (builds may drift)'
+            }
         ]
+    };
+
+    // -------------------------------------------------------------
+    // 5. Documentation & DX (Weight: 15%)
+    // -------------------------------------------------------------
+    let readmePath = null;
+    let readmeLength = 0;
+    for (const p of allPaths) {
+        if (/^readme(\.md|\.txt|\.markdown)?$/i.test(path.basename(p))) {
+            readmePath = p;
+            try {
+                const stat = await fs.stat(path.join(tempPath, p));
+                readmeLength = stat.size;
+            } catch {}
+            break;
+        }
+    }
+    const hasLicense = allPaths.some(p => /^license(\.md|\.txt)?$/i.test(path.basename(p)));
+    const hasContributing = allPaths.some(p => /^contributing(\.md|\.txt)?$/i.test(path.basename(p)));
+
+    let docScore = 15;
+    if (readmePath) {
+        docScore += 35;
+        if (readmeLength > 1500) docScore += 25;
+        else if (readmeLength > 400) docScore += 15;
+    }
+    if (hasLicense) docScore += 15;
+    if (hasContributing) docScore += 10;
+    docScore = Math.min(100, Math.max(10, docScore));
+
+    const docPillar = {
+        id: 'documentation',
+        title: 'Documentation & DX',
+        weight: 15,
+        score: docScore,
+        summary: readmePath
+            ? `README detected (~${Math.round(readmeLength / 1024)} KB). ${hasLicense ? 'License present.' : 'No LICENSE file.'}`
+            : 'No README documentation found.',
+        items: [
+            {
+                label: 'README Documentation',
+                status: (readmePath && readmeLength > 500) ? 'pass' : (readmePath ? 'warn' : 'fail'),
+                note: readmePath ? `README.md found (${Math.round(readmeLength / 1024 * 10) / 10} KB)` : 'Missing README documentation'
+            },
+            {
+                label: 'Open Source License',
+                status: hasLicense ? 'pass' : 'warn',
+                note: hasLicense ? 'LICENSE file present' : 'Missing LICENSE file (legal ambiguity)'
+            },
+            {
+                label: 'Contribution Guidelines',
+                status: hasContributing ? 'pass' : 'warn',
+                note: hasContributing ? 'CONTRIBUTING guide present' : 'No CONTRIBUTING.md found'
+            }
+        ]
+    };
+
+    // -------------------------------------------------------------
+    // 6. CI/CD & DevOps (Weight: 15%)
+    // -------------------------------------------------------------
+    const hasWorkflows = allPaths.some(p => p.includes('.github/workflows') && (p.endsWith('.yml') || p.endsWith('.yaml')));
+    const hasDockerfile = allPaths.some(p => path.basename(p).toLowerCase() === 'dockerfile' || path.basename(p).toLowerCase().startsWith('docker-compose'));
+    const hasLinter = allPaths.some(p => {
+        const b = path.basename(p).toLowerCase();
+        return b.includes('eslint') || b.includes('prettier') || b.includes('biome') || b.includes('oxlint') || b === '.editorconfig';
     });
 
-    return results;
+    let devopsScore = 20;
+    if (hasWorkflows) devopsScore += 40;
+    if (hasLinter) devopsScore += 25;
+    if (hasDockerfile) devopsScore += 15;
+    devopsScore = Math.min(100, Math.max(10, devopsScore));
+
+    const devopsPillar = {
+        id: 'devops',
+        title: 'CI/CD & Automation',
+        weight: 15,
+        score: devopsScore,
+        summary: hasWorkflows
+            ? 'Automated GitHub Actions CI/CD workflows detected.'
+            : 'No automated CI/CD deployment or test pipelines detected.',
+        items: [
+            {
+                label: 'Automated CI/CD Workflows',
+                status: hasWorkflows ? 'pass' : 'warn',
+                note: hasWorkflows ? 'GitHub Actions workflows detected' : 'No CI workflow files in .github/workflows'
+            },
+            {
+                label: 'Code Quality Linters & Formatters',
+                status: hasLinter ? 'pass' : 'warn',
+                note: hasLinter ? 'Linter/formatter configuration present' : 'No ESLint, Prettier, or Biome configuration found'
+            },
+            {
+                label: 'Containerization / Docker',
+                status: hasDockerfile ? 'pass' : 'warn',
+                note: hasDockerfile ? 'Dockerfile / compose configuration found' : 'No container configuration detected'
+            }
+        ]
+    };
+
+    const pillars = [archPillar, healthPillar, testPillar, secPillar, docPillar, devopsPillar];
+
+    // Compute composite weighted overall score
+    const overallScore = Math.round(
+        pillars.reduce((acc, p) => acc + (p.score * p.weight) / 100, 0)
+    );
+
+    return {
+        pillars,
+        overallScore,
+        hotspots: hotspots.slice(0, 10),
+        stats: {
+            totalFiles: allPaths.length,
+            sourceFiles: sourceFiles.length,
+            hotspotsCount: hotspots.length
+        }
+    };
 }
 
-export async function analyzeCodeQuality(req, res, next) {
+/**
+ * Generate Gemini AI contextual review.
+ */
+async function generateGeminiQualityReview({ repoName, pillars, overallScore, hotspots, allPaths, tempPath }) {
+    // Read README sample if available
+    let readmeSnippet = '';
     try {
-        const { repoUrl } = req.body;
+        const possibleReadme = ['README.md', 'readme.md', 'README.txt'];
+        for (const name of possibleReadme) {
+            const p = path.join(tempPath, name);
+            if (await fs.pathExists(p)) {
+                const content = await fs.readFile(p, 'utf-8');
+                readmeSnippet = content.slice(0, 1800);
+                break;
+            }
+        }
+    } catch {}
 
-        if (!repoUrl) return res.status(400).json({ success: false, error: 'repoUrl is required.' });
-        if (!isValidGitHubUrl(repoUrl)) return res.status(400).json({ success: false, error: 'Invalid GitHub repository URL.' });
+    const prompt = `You are a Principal Software Architect auditing a GitHub repository for code quality, technical debt, and maintainability.
 
-        // 1. Clone & parse
-        const { tempPath, repoName } = await cloneRepo(repoUrl);
+Repository: ${repoName}
+Overall Heuristic Score: ${overallScore}/100
+Pillars Evaluated:
+${pillars.map(p => `- ${p.title}: ${p.score}/100 (${p.summary})`).join('\n')}
+
+Large Monolithic Files Identified:
+${hotspots.length > 0 ? hotspots.slice(0, 5).map(h => `  * ${h.filePath} (${h.lines} lines)`).join('\n') : '  * None (>350 LOC)'}
+
+README Excerpt:
+"""
+${readmeSnippet || 'No README provided'}
+"""
+
+Provide a rigorous, structured quality assessment in JSON format with these exact fields:
+{
+  "overallInsight": "2-3 crisp sentences providing an executive summary of this codebase's maturity, architecture, and maintainability.",
+  "technicalDebtIndex": "Low" | "Moderate" | "High" | "Critical",
+  "architecturalSummary": "1-2 sentences on architectural pattern and domain separation.",
+  "strengths": [
+    "Concrete, specific strength 1",
+    "Concrete, specific strength 2",
+    "Concrete, specific strength 3"
+  ],
+  "criticalRisks": [
+    "Actionable critical risk or maintenance debt 1",
+    "Actionable critical risk or maintenance debt 2"
+  ],
+  "actionableRefactorings": [
+    {
+      "title": "Short title (e.g., Decompose Monolithic Controllers)",
+      "impact": "High" | "Medium" | "Low",
+      "effort": "Low" | "Medium" | "High",
+      "description": "Concrete explanation of how to refactor and what pattern to use."
+    },
+    {
+      "title": "Second refactoring suggestion",
+      "impact": "High" | "Medium" | "Low",
+      "effort": "Low" | "Medium" | "High",
+      "description": "Concrete explanation."
+    },
+    {
+      "title": "Third refactoring suggestion",
+      "impact": "High" | "Medium" | "Low",
+      "effort": "Low" | "Medium" | "High",
+      "description": "Concrete explanation."
+    }
+  ]
+}
+
+Return ONLY valid JSON.`;
+
+    try {
+        const aiResponse = await askGemini(prompt, {
+            maxOutputTokens: 1400,
+            temperature: 0.25,
+            jsonMode: true,
+            maxRetries: 2
+        });
+
+        const cleaned = aiResponse
+            .replace(/^```json\s*/i, '')
+            .replace(/^```\s*/i, '')
+            .replace(/```\s*$/i, '')
+            .trim();
+
+        return JSON.parse(cleaned);
+    } catch (err) {
+        console.warn('[Quality] Gemini AI review failed, falling back to heuristic summary:', err.message);
+        return {
+            overallInsight: `Repository ${repoName} scored ${overallScore}/100 across architectural, testing, security, and maintenance indicators.`,
+            technicalDebtIndex: overallScore >= 80 ? 'Low' : (overallScore >= 60 ? 'Moderate' : 'High'),
+            architecturalSummary: 'Standard modular repository architecture evaluated via static heuristic signals.',
+            strengths: [
+                'Heuristic checks successfully completed across 6 quality dimensions',
+                overallScore >= 70 ? 'Satisfactory overall structure and module organization' : 'Baseline repository foundation established'
+            ],
+            criticalRisks: [
+                hotspots.length > 0 ? `${hotspots.length} monolithic file(s) exceeding complexity boundaries` : 'Ensure test coverage is actively monitored'
+            ],
+            actionableRefactorings: [
+                {
+                    title: 'Refactor Monolithic Files',
+                    impact: 'High',
+                    effort: 'Medium',
+                    description: 'Decompose files exceeding 350 lines into dedicated single-responsibility submodules.'
+                }
+            ]
+        };
+    }
+}
+
+/**
+ * Controller: Analyze Code Quality
+ * POST /api/quality
+ */
+export async function analyzeCodeQuality(req, res, next) {
+    let tempPath = null;
+    try {
+        const { repoUrl, forceReanalyze = false } = req.body;
+        const userId = req.auth?.userId;
+
+        if (!repoUrl) {
+            return res.status(400).json({ success: false, error: 'repoUrl is required.' });
+        }
+        if (!isValidGitHubUrl(repoUrl)) {
+            return res.status(400).json({ success: false, error: 'Invalid GitHub repository URL.' });
+        }
+
+        const normalizedUrl = repoUrl.toLowerCase().trim().replace(/\.git$/, '');
+
+        // 1. Check MongoDB Cache if not forced
+        if (!forceReanalyze && userId) {
+            try {
+                const cached = await RepoQuality.findOne({ userId, repoUrl: normalizedUrl });
+                if (cached) {
+                    return res.json({
+                        success: true,
+                        fromCache: true,
+                        repoName: cached.repoName,
+                        repoUrl: cached.repoUrl,
+                        overallScore: cached.overallScore,
+                        grade: cached.grade,
+                        technicalDebtIndex: cached.technicalDebtIndex,
+                        pillars: cached.pillars,
+                        aiReview: cached.aiReview,
+                        hotspots: cached.hotspots,
+                        totalFiles: cached.totalFiles,
+                        sourceFiles: cached.sourceFiles,
+                        analyzedAt: cached.analyzedAt
+                    });
+                }
+            } catch (cacheErr) {
+                console.warn('[Quality] Cache check failed:', cacheErr.message);
+            }
+        }
+
+        // 2. Clone & Parse
+        const cloneResult = await cloneRepo(repoUrl);
+        tempPath = cloneResult.tempPath;
+        const repoName = cloneResult.repoName;
+
         const [parsedFiles, allPaths] = await Promise.all([
             parseRepository(tempPath),
             collectFilePaths(tempPath, tempPath)
         ]);
 
-        // 2. Run heuristic checks
-        const heuristicResults = await runHeuristicChecks(tempPath, parsedFiles, allPaths);
+        // 3. Evaluate 6 deterministic pillars
+        const { pillars, overallScore, hotspots, stats } = await evaluatePillars(tempPath, parsedFiles, allPaths);
+        const grade = calculateGrade(overallScore);
 
-        // 3. Prepare a concise summary for Gemini AI
-        const topDirs = [...new Set(allPaths.map(p => p.split(path.sep)[0]))].slice(0, 15);
-        const sampleFiles = allPaths.slice(0, 30);
-        const entityCount = parsedFiles.reduce((a, f) => a + (f.entities?.length || 0), 0);
+        // 4. Gemini AI Review
+        const aiReview = await generateGeminiQualityReview({
+            repoName,
+            pillars,
+            overallScore,
+            hotspots,
+            allPaths,
+            tempPath
+        });
 
-        const prompt = `You are an expert software architect reviewing a GitHub repository for code quality.
+        const technicalDebtIndex = aiReview?.technicalDebtIndex || (overallScore >= 80 ? 'Low' : (overallScore >= 60 ? 'Moderate' : 'High'));
 
-Repository: ${repoName}
-Total files: ${allPaths.length}
-JavaScript/TypeScript source files: ${parsedFiles.length}
-Entities (classes/functions/interfaces): ${entityCount}
-Top-level directories: ${topDirs.join(', ') || 'none'}
-Sample file paths:
-${sampleFiles.map(p => `  - ${p}`).join('\n')}
+        // Clean up temp repo clone directory
+        fs.remove(tempPath).catch(() => {});
+        tempPath = null;
 
-Based on the above structure, provide an AI code quality review with the following JSON structure:
-{
-  "overallInsight": "2-3 sentence executive summary of code quality",
-  "strengths": ["strength 1", "strength 2", "strength 3"],
-  "improvements": ["improvement 1", "improvement 2", "improvement 3"],
-  "architectureScore": <number 0-100>,
-  "maintainabilityScore": <number 0-100>,
-  "scalabilityScore": <number 0-100>,
-  "architectureNote": "one sentence about architecture",
-  "maintainabilityNote": "one sentence about maintainability",
-  "scalabilityNote": "one sentence about scalability"
-}
+        const qualityData = {
+            repoName,
+            repoUrl: normalizedUrl,
+            overallScore,
+            grade,
+            technicalDebtIndex,
+            pillars,
+            aiReview,
+            hotspots,
+            totalFiles: stats.totalFiles,
+            sourceFiles: stats.sourceFiles,
+            analyzedAt: new Date()
+        };
 
-Be specific to this repository's actual structure. Return ONLY valid JSON.`;
-
-        let aiReview = null;
-        try {
-            const aiText = await askGemini(prompt, { maxOutputTokens: 1024, temperature: 0.3, jsonMode: true, maxRetries: 2 });
-            // Strip markdown code fences if present
-            const cleaned = aiText.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
-            aiReview = JSON.parse(cleaned);
-        } catch (aiErr) {
-            console.warn('[Quality] Gemini AI review failed, proceeding without it:', aiErr.message);
+        // 5. Persist to MongoDB
+        if (userId) {
+            try {
+                await RepoQuality.findOneAndUpdate(
+                    { userId, repoUrl: normalizedUrl },
+                    { ...qualityData, userId },
+                    { upsert: true, new: true }
+                );
+            } catch (dbErr) {
+                console.error('[Quality] Failed to save quality record to DB:', dbErr.message);
+            }
         }
-
-        // 4. Compute overall score from heuristics
-        const overallScore = Math.round(heuristicResults.reduce((sum, r) => sum + r.score, 0) / heuristicResults.length);
 
         return res.json({
             success: true,
-            repoName,
-            overallScore,
-            heuristicResults,
-            aiReview,
-            totalFiles: allPaths.length,
-            sourceFiles: parsedFiles.length
+            fromCache: false,
+            ...qualityData
+        });
+    } catch (error) {
+        if (tempPath) fs.remove(tempPath).catch(() => {});
+        next(error);
+    }
+}
+
+/**
+ * Controller: Get User's Quality History
+ * GET /api/quality/history
+ */
+export async function getQualityHistory(req, res, next) {
+    try {
+        const userId = req.auth?.userId;
+        if (!userId) {
+            return res.status(401).json({ success: false, error: 'Authentication required.' });
+        }
+
+        const history = await RepoQuality.find({ userId })
+            .sort({ updatedAt: -1 })
+            .select('repoName repoUrl overallScore grade technicalDebtIndex totalFiles analyzedAt updatedAt');
+
+        return res.json({
+            success: true,
+            history
         });
     } catch (error) {
         next(error);
