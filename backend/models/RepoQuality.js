@@ -17,6 +17,10 @@ const repoQualitySchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    githubMeta: {
+        type: Object,
+        default: null
+    },
     overallScore: {
         type: Number,
         required: true

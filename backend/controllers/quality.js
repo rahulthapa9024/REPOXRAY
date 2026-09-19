@@ -14,6 +14,45 @@ function isValidGitHubUrl(url) {
     return githubUrlRegex.test(url);
 }
 
+function parseGitHubUrl(url) {
+    const clean = url.trim().replace(/\.git$/, '');
+    const match = clean.match(/github\.com\/([^/]+)\/([^/]+)/);
+    if (!match) return null;
+    return { owner: match[1], repoSlug: match[2] };
+}
+
+function githubHeaders() {
+    const headers = { 'User-Agent': 'RepoXRay/2.0', 'Accept': 'application/vnd.github+json' };
+    if (process.env.GITHUB_TOKEN) headers['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
+    return headers;
+}
+
+async function getGitHubMeta(owner, repo) {
+    try {
+        const response = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
+            headers: githubHeaders()
+        });
+        if (!response.ok) return null;
+        const data = await response.json();
+        return {
+            owner: data.owner?.login || owner,
+            ownerAvatar: data.owner?.avatar_url || null,
+            ownerType: data.owner?.type || 'User',
+            ownerProfileUrl: data.owner?.html_url || null,
+            repoFullName: data.full_name || `${owner}/${repo}`,
+            description: data.description || null,
+            stars: data.stargazers_count ?? 0,
+            forks: data.forks_count ?? 0,
+            watchers: data.watchers_count ?? 0,
+            openIssues: data.open_issues_count ?? 0,
+            defaultBranch: data.default_branch || 'main',
+            license: data.license?.spdx_id || null,
+            createdAt: data.created_at || null,
+            pushedAt: data.pushed_at || null,
+        };
+    } catch { return null; }
+}
+
 /**
  * Recursively collect all relative file paths (excluding ignored dirs).
  */
@@ -544,6 +583,7 @@ export async function analyzeCodeQuality(req, res, next) {
                         fromCache: true,
                         repoName: cached.repoName,
                         repoUrl: cached.repoUrl,
+                        githubMeta: cached.githubMeta,
                         overallScore: cached.overallScore,
                         grade: cached.grade,
                         technicalDebtIndex: cached.technicalDebtIndex,
@@ -560,8 +600,12 @@ export async function analyzeCodeQuality(req, res, next) {
             }
         }
 
-        // 2. Clone & Parse
-        const cloneResult = await cloneRepo(repoUrl);
+        // 2. Extract GitHub repo details and fetch GitHub metadata in parallel
+        const parsed = parseGitHubUrl(repoUrl);
+        const githubMetaPromise = parsed ? getGitHubMeta(parsed.owner, parsed.repoSlug) : Promise.resolve(null);
+        const clonePromise = cloneRepo(repoUrl);
+
+        const [cloneResult, githubMeta] = await Promise.all([clonePromise, githubMetaPromise]);
         tempPath = cloneResult.tempPath;
         const repoName = cloneResult.repoName;
 
@@ -593,6 +637,7 @@ export async function analyzeCodeQuality(req, res, next) {
         const qualityData = {
             repoName,
             repoUrl: normalizedUrl,
+            githubMeta,
             overallScore,
             grade,
             technicalDebtIndex,
@@ -641,12 +686,35 @@ export async function getQualityHistory(req, res, next) {
 
         const history = await RepoQuality.find({ userId })
             .sort({ updatedAt: -1 })
-            .select('repoName repoUrl overallScore grade technicalDebtIndex totalFiles analyzedAt updatedAt');
+            .select('repoName repoUrl githubMeta overallScore grade technicalDebtIndex totalFiles sourceFiles analyzedAt updatedAt');
 
         return res.json({
             success: true,
             history
         });
+    } catch (error) {
+        next(error);
+    }
+}
+
+/**
+ * Controller: Delete a Quality History Item
+ * DELETE /api/quality/history/:id
+ */
+export async function deleteQualityHistoryItem(req, res, next) {
+    try {
+        const userId = req.auth?.userId;
+        if (!userId) {
+            return res.status(401).json({ success: false, error: 'Authentication required.' });
+        }
+
+        const { id } = req.params;
+        const deleted = await RepoQuality.findOneAndDelete({ _id: id, userId });
+        if (!deleted) {
+            return res.status(404).json({ success: false, error: 'History item not found.' });
+        }
+
+        return res.json({ success: true, message: 'Deleted successfully.' });
     } catch (error) {
         next(error);
     }
